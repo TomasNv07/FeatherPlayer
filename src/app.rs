@@ -124,8 +124,6 @@ const RIGHT_MIN: f32 = 300.0;
 /// Python `_sync_sash_16_9` / `_fit_video_16_9` state.
 struct Fit {
     start: Instant,
-    /// The remembered window size wins over the startup fit.
-    had_saved_size: bool,
     startup_done: bool,
     /// Window size the sidebar was last fitted for (Python `_sash_last_state`).
     last_state: Option<egui::Vec2>,
@@ -328,7 +326,6 @@ impl FeatherApp {
             share: None,
             fit: Fit {
                 start: Instant::now(),
-                had_saved_size: st.get_bool("remember_window_size", true) && saved_window(&st).is_some(),
                 startup_done: false,
                 last_state: None,
                 pending: None,
@@ -1180,7 +1177,7 @@ impl FeatherApp {
     }
 
     /// Python `_fit_video_16_9` (once, 0.5 s after start: window height so the video area is
-    /// 16:9, unless a remembered size was restored) and `_sync_sash_16_9` (after the window
+    /// 16:9; since 2026-11-29 also after a remembered size) and `_sync_sash_16_9` (after the window
     /// size changes, not in the first 3 s: the clip sidebar gets whatever width makes the
     /// video exactly 16:9, within its limits).
     fn fit_16_9(&mut self, ctx: &egui::Context, video: egui::Rect, maximized: bool) {
@@ -1194,7 +1191,10 @@ impl FeatherApp {
                 ctx.request_repaint_after(Duration::from_millis(500) - (now - self.fit.start));
             } else {
                 self.fit.startup_done = true;
-                if !maximized && !self.fit.had_saved_size && !window::is_iconic(self.win.hwnd) {
+                // also for a remembered size (owner 2026-11-29: no black bars on a 16:9 clip
+                // by default; with the 300 px sidebar minimum the sidebar fit alone can't do it
+                // for narrow windows): keeps the width, sets the height
+                if !maximized && !window::is_iconic(self.win.hwnd) {
                     if let Some((x, y, w, h)) = window::window_rect(self.win.hwnd) {
                         let ppp = ctx.pixels_per_point();
                         let fixed_h = h as f32 - video.height() * ppp;
