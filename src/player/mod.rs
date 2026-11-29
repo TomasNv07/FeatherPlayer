@@ -113,6 +113,11 @@ impl Player {
             ("keep-open", "yes"),
             ("terminal", "no"),
             ("hwdec", "no"),
+            // decoding is on the CPU, so the GPU decoding links (CUDA, Vulkan, ...) are never
+            // needed; loading them anyway (mpv's default) made the process hang in the NVIDIA
+            // driver when it exited: a "Feather Player" background process that can't be
+            // killed and blocks every new launch (2026-11-29)
+            ("?gpu-hwdec-interop", "no"),
             ("input-default-bindings", "no"),
             ("osc", "no"),
             ("?ytdl", "no"),
