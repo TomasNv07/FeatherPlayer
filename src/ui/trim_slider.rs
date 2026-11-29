@@ -2,14 +2,12 @@
 //! (Python `SlimSlider`). Values run 0..10000 for the playback bar, 0..100 for volume.
 
 use crate::theme::{self, c};
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Vec2};
+use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 
-const HANDLE_R: f32 = 6.0; // pad = HANDLE_R + 2
-const LINE_W: f32 = 5.0; // playhead: a thick rounded pill
+const HANDLE_R: f32 = 6.0; // pad = HANDLE_R + 2 (room for the knob and the trim grips)
 const TRIM_HIT: f32 = 12.0; // px hit radius for grabbing a trim handle
-const SNAP_PX: f32 = 15.0; // a dragged trim line snaps to the playhead within this
-const PH_SNAP_PX: f32 = 10.0; // the dragged playhead snaps to a trim line within this
-const KEPT_TINT: f32 = 0.22; // kept section blended this far toward the track colour
+const SNAP_PX: f32 = 12.0; // a dragged trim line snaps to the playhead within this
+const PH_SNAP_PX: f32 = 9.0; // the dragged playhead snaps to a trim line within this
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrimEnd {
@@ -212,7 +210,15 @@ impl TrimBar {
         if fs {
             self.paint_fullscreen(ui, &g, resp.hovered() || self.is_dragging());
         } else {
-            self.paint(ui, &g);
+            let hot = resp.hovered() || self.is_dragging();
+            // time label: where the pointer is, or the playhead / handle being dragged
+            let label_x = match self.trim_drag {
+                Some(TrimEnd::Start) => Some(g.val_to_x(self.trim_start)),
+                Some(TrimEnd::End) => Some(g.val_to_x(self.trim_end)),
+                None if self.dragging => Some(g.val_to_x(self.value)),
+                None => resp.hover_pos().map(|p| p.x.clamp(g.rect.left() + g.pad, g.rect.right() - g.pad)),
+            };
+            self.paint(ui, &g, hot, label_x, dur);
         }
         ev
     }
@@ -252,62 +258,75 @@ impl TrimBar {
         p.circle_filled(Pos2::new(hx, cy), if hot { 7.0 } else { 5.5 }, white);
     }
 
-    fn paint(&self, ui: &egui::Ui, g: &Geo) {
+    /// The bar (owner's redesign 2026-11-29; it was a 16 px pill with a tall accent stick and
+    /// thin brackets): thin rounded track, accent played part, round white knob. In trim mode
+    /// the cut-off parts are dark, the kept part a little lighter, and the trim handles are
+    /// rounded white grips just OUTSIDE the kept part (so the knob never has to dodge them).
+    /// An accent ring around the knob shows a snap; `label_x` gets a small time label.
+    fn paint(&self, ui: &egui::Ui, g: &Geo, hot: bool, label_x: Option<f32>, dur: f64) {
         let p = ui.painter();
         let r = g.rect;
-        let (pad, th) = (g.pad, 8.0);
-        let cy = r.top() + (r.height() / 2.0).floor();
-        let track = Rect::from_min_max(Pos2::new(r.left() + pad, cy - th), Pos2::new(r.right() - pad, cy + th));
-        let fill = c("#ffffff");
-        p.rect_filled(track, th, theme::bar_track());
-        let mut hx = g.val_to_x(self.value);
+        let th = if hot { 4.0 } else { 3.0 };
+        let cy = r.center().y;
+        let track = Rect::from_min_max(Pos2::new(r.left() + g.pad, cy - th), Pos2::new(r.right() - g.pad, cy + th));
+        let hx = g.val_to_x(self.value);
+        let mut snapped = false;
         if !self.trim_visible {
-            pill_part(p, track, track.left(), hx, fill);
+            p.rect_filled(track, th, theme::bar_track());
+            pill_part(p, track, track.left(), hx, theme::accent());
         } else {
             let sx = g.val_to_x(self.trim_start);
             let ex = g.val_to_x(self.trim_end);
-            // excluded zones: dimmed, following the rounded ends
-            let dim = theme::mix(theme::bar_track(), c("#000000"), 0.6);
-            if sx > track.left() + 1.0 {
-                pill_part(p, track, track.left(), sx, dim);
+            let cut = theme::mix(theme::bar_track(), Color32::BLACK, 0.55);
+            let kept = theme::mix(theme::bar_track(), Color32::WHITE, 0.12);
+            p.rect_filled(track, th, cut);
+            let kept_r = Rect::from_min_max(Pos2::new(sx, track.top()), Pos2::new(ex, track.bottom()));
+            p.rect_filled(kept_r, 0.0, kept);
+            let fx = hx.clamp(sx, ex);
+            if fx > sx {
+                p.rect_filled(Rect::from_min_max(Pos2::new(sx, track.top()), Pos2::new(fx, track.bottom())), 0.0, theme::accent());
             }
-            if ex < track.right() - 1.0 {
-                pill_part(p, track, ex, track.right(), dim);
-            }
-            // playhead sitting on a trim line is drawn a little inside it
-            let (gap, tol) = (6.0, 3.0);
-            if ex - sx >= 2.0 * gap + 2.0 {
-                if sx - tol <= hx && hx <= sx + gap {
-                    hx = sx + gap;
-                } else if ex - gap <= hx && hx <= ex + tol {
-                    hx = ex - gap;
-                }
-            }
-            // kept part: square ends, from the start line to the playhead
-            let kept = theme::mix(fill, theme::bar_track(), KEPT_TINT);
-            let fx1 = hx.min(ex).max(sx);
-            if fx1 > sx {
-                p.rect_filled(Rect::from_min_max(Pos2::new(sx, cy - th), Pos2::new(fx1, cy + th)), 0.0, kept);
-            }
-            // trim handles: thin white brackets [ ] with flags pointing into the kept part
-            let (y0, y1, fl) = (r.top() + 2.0, r.bottom() - 2.0, 5.0);
-            let white = c("#ffffff");
-            for (bx, d) in [(sx, 1.0_f32), (ex, -1.0)] {
-                p.rect_filled(Rect::from_min_max(Pos2::new(bx - 1.0, y0), Pos2::new(bx + 2.0, y1)), 0.0, white);
-                let (a, b) = (bx - 1.0, bx + d * fl);
-                let (fx0, fx1) = (a.min(b), a.max(b) + 1.0);
-                p.rect_filled(Rect::from_min_max(Pos2::new(fx0, y0), Pos2::new(fx1, y0 + 2.0)), 0.0, white);
-                p.rect_filled(Rect::from_min_max(Pos2::new(fx0, y1 - 2.0), Pos2::new(fx1, y1)), 0.0, white);
+            // a dragged handle stuck to the playhead, or the dragged playhead stuck to a handle
+            snapped = match self.trim_drag {
+                Some(TrimEnd::Start) => self.trim_start == self.value,
+                Some(TrimEnd::End) => self.trim_end == self.value,
+                None => self.dragging && (self.value == self.trim_start || self.value == self.trim_end),
+            };
+            // grips: 7 x 20 px (22 while dragged), outside the kept part, with a centre notch
+            for (which, bx, side) in [(TrimEnd::Start, sx, -1.0_f32), (TrimEnd::End, ex, 1.0)] {
+                let active = self.trim_drag == Some(which);
+                let (gw, gh) = (7.0, if active { 22.0 } else { 20.0 });
+                let (x0, x1) = if side < 0.0 { (bx - gw, bx) } else { (bx, bx + gw) };
+                let grip = Rect::from_min_max(Pos2::new(x0, cy - gh / 2.0), Pos2::new(x1, cy + gh / 2.0));
+                p.rect_filled(grip.translate(Vec2::new(0.0, 1.0)), 3.0, Color32::from_black_alpha(90));
+                p.rect_filled(grip, 3.0, if active { theme::accent() } else { c("#f2f2f2") });
+                let notch = if active { theme::accent_fg() } else { c("#8a8aa0") };
+                p.line_segment([Pos2::new(grip.center().x, cy - 4.0), Pos2::new(grip.center().x, cy + 4.0)], egui::Stroke::new(1.5_f32, notch));
             }
         }
-        playhead(p, hx, r.top() + 3.0, r.bottom() - 4.0);
+        // knob (drawn last: on top of a grip when they meet)
+        let kr = if self.dragging { 8.0 } else if hot { 7.5 } else { 6.5 };
+        let k = Pos2::new(hx, cy);
+        p.circle_filled(k + Vec2::new(0.0, 1.0), kr + 1.0, Color32::from_black_alpha(80));
+        if snapped {
+            p.circle_stroke(k, kr + 3.0, egui::Stroke::new(2.0_f32, theme::accent()));
+        }
+        p.circle_filled(k, kr, c("#ffffff"));
+        // time label above the bar
+        if let (Some(x), true) = (label_x, dur > 0.0) {
+            let t = g.raw_x_to_val(x) / 10000.0 * dur;
+            let text = format!("{}:{:02}", (t as i64) / 60, (t as i64) % 60);
+            let font = theme::font_tiny();
+            let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("bar_time")));
+            let galley = lp.layout_no_wrap(text, font, theme::text_primary());
+            let size = galley.size() + Vec2::new(12.0, 6.0);
+            let cx = x.clamp(r.left() + size.x / 2.0, r.right() - size.x / 2.0);
+            let bubble = Rect::from_center_size(Pos2::new(cx, r.top() - size.y / 2.0 - 2.0), size);
+            lp.rect_filled(bubble, 5.0, theme::card_bg());
+            lp.rect_stroke(bubble, 5.0, egui::Stroke::new(1.0_f32, theme::border()), egui::StrokeKind::Inside);
+            lp.galley(bubble.center() - galley.size() / 2.0, galley, theme::text_primary());
+        }
     }
-}
-
-/// Round-capped vertical pill (Tk line with capstyle="round").
-fn playhead(p: &egui::Painter, x: f32, y0: f32, y1: f32) {
-    let hw = LINE_W / 2.0;
-    p.rect_filled(Rect::from_min_max(Pos2::new(x - hw, y0 - hw), Pos2::new(x + hw, y1 + hw)), CornerRadius::same(hw.round() as u8), theme::accent());
 }
 
 /// The fullscreen volume bar: like the seek bar there (thin white line, round knob).
@@ -353,14 +372,18 @@ pub fn slim_slider(ui: &mut egui::Ui, width: f32, value: f64, max: f64) -> Optio
         }
     }
     let v = out.unwrap_or(value);
+    // same look as the playback bar (2026-11-29): thin track, accent fill, round white knob
+    let hot = resp.hovered() || resp.is_pointer_button_down_on();
     let p = ui.painter();
-    let th = 6.0;
+    let th = if hot { 4.0 } else { 3.0 };
     let cy = rect.top() + (h / 2.0).floor();
     let track = Rect::from_min_max(Pos2::new(rect.left() + pad, cy - th), Pos2::new(rect.right() - pad, cy + th));
     p.rect_filled(track, th, theme::bar_track());
     let hx = rect.left() + pad + (v / max) as f32 * w;
-    pill_part(p, track, track.left(), hx, c("#ffffff"));
-    playhead(p, hx, rect.top() + 3.0, rect.bottom() - 3.0);
+    pill_part(p, track, track.left(), hx, theme::accent());
+    let kr = if hot { 7.0 } else { 6.0 };
+    p.circle_filled(Pos2::new(hx, cy + 1.0), kr + 1.0, Color32::from_black_alpha(80));
+    p.circle_filled(Pos2::new(hx, cy), kr, c("#ffffff"));
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }

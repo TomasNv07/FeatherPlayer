@@ -71,12 +71,12 @@ struct Observed {
     tracks: String,
 }
 
-/// The clips have a keyframe only every few seconds (e.g. 4.2 s at 60 fps). An exact seek to
-/// the middle decodes everything from the keyframe before it (hundreds of frames on the CPU),
-/// which is what made clips open late. The "middle" start doesn't need to be exact, so it opens
-/// on the keyframe instead: one frame to decode.
-fn keyframe_ok(start: Start) -> bool {
-    matches!(start, Start::Middle)
+/// The clips have a keyframe only every few seconds (e.g. 4.2 s at 60 fps), so a keyframe
+/// start lands up to that much before the spot. Until 2026-11-29 "middle" starts used it (one
+/// frame to decode, faster), but the owner wants the exact middle (a 26 s clip opened at 11 s
+/// instead of 13 s), so every start is exact now. Kept as a switch in case that changes.
+fn keyframe_ok(_start: Start) -> bool {
+    false
 }
 
 /// How long a just-opened clip waits for its audio tracks before playing anyway.
@@ -244,9 +244,10 @@ impl Player {
             Start::Trim(_) | Start::Beginning => Some(None),
             Start::Middle => known_dur.map(|d| (d > 15.0).then(|| "50%".to_owned())),
         };
-        // a keyframe start lands somewhere before the middle: no position to hold there
+        // where it opens (shown on the bar right away); a keyframe start has no exact spot
         let secs = known_dur.and_then(|d| match start {
             Start::Trim(f) if f > 0.0 => Some(f * d),
+            Start::Middle if d > 15.0 && !keyframe_ok(start) => Some(d * 0.5),
             _ => None,
         });
         let keyframe = keyframe_ok(start) && matches!(at, Some(Some(_)));
