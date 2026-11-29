@@ -258,11 +258,11 @@ impl TrimBar {
         p.circle_filled(Pos2::new(hx, cy), if hot { 7.0 } else { 5.5 }, white);
     }
 
-    /// The bar (owner's redesign 2026-11-29; it was a 16 px pill with a tall accent stick and
-    /// thin brackets): thin rounded track, accent played part, round white knob. In trim mode
-    /// the cut-off parts are dark, the kept part a little lighter, and the trim handles are
-    /// rounded white grips just OUTSIDE the kept part (so the knob never has to dodge them).
-    /// An accent ring around the knob shows a snap; `label_x` gets a small time label.
+    /// The bar (owner's redesign 2026-11-29; it was a 16 px pill): thin rounded track, accent
+    /// played part, the playhead an accent line taller than the bar. In trim mode the cut-off
+    /// parts are dark, the kept part a little lighter, and the trim marks thin white [ ] lines;
+    /// a playhead on a trim mark merges with it (accent, thicker) instead of being nudged
+    /// aside. `label_x` gets a small time label above the bar.
     fn paint(&self, ui: &egui::Ui, g: &Geo, hot: bool, label_x: Option<f32>, dur: f64) {
         let p = ui.painter();
         let r = g.rect;
@@ -270,7 +270,7 @@ impl TrimBar {
         let cy = r.center().y;
         let track = Rect::from_min_max(Pos2::new(r.left() + g.pad, cy - th), Pos2::new(r.right() - g.pad, cy + th));
         let hx = g.val_to_x(self.value);
-        let mut snapped = false;
+        let mut on_mark = false;
         if !self.trim_visible {
             p.rect_filled(track, th, theme::bar_track());
             pill_part(p, track, track.left(), hx, theme::accent());
@@ -286,40 +286,41 @@ impl TrimBar {
             if fx > sx {
                 p.rect_filled(Rect::from_min_max(Pos2::new(sx, track.top()), Pos2::new(fx, track.bottom())), 0.0, theme::accent());
             }
-            // a dragged handle stuck to the playhead, or the dragged playhead stuck to a handle
-            snapped = match self.trim_drag {
-                Some(TrimEnd::Start) => self.trim_start == self.value,
-                Some(TrimEnd::End) => self.trim_end == self.value,
-                None => self.dragging && (self.value == self.trim_start || self.value == self.trim_end),
-            };
-            // trim marks (2026-11-29, a shape of their own so they read apart from the round
-            // knob and fit with it when snapped): a thin line through the bar plus a rounded
-            // tab hanging below it, pointing into the kept part (start ⌊, end ⌋)
-            for (which, bx, inward) in [(TrimEnd::Start, sx, 1.0_f32), (TrimEnd::End, ex, -1.0)] {
-                let active = self.trim_drag == Some(which);
-                let col = if active { theme::accent() } else { c("#f2f2f2") };
-                let (top, bottom) = (cy - 9.0, cy + 12.0);
-                let line = Rect::from_min_max(Pos2::new(bx - 1.0, top), Pos2::new(bx + 1.0, bottom));
-                let tw = if active { 10.0 } else { 9.0 };
-                let (x0, x1) = if inward > 0.0 { (bx - 1.0, bx - 1.0 + tw) } else { (bx + 1.0 - tw, bx + 1.0) };
-                let tab = Rect::from_min_max(Pos2::new(x0, cy + 4.0), Pos2::new(x1, bottom));
-                let shadow = Color32::from_black_alpha(90);
-                p.rect_filled(line.translate(Vec2::new(0.0, 1.0)), 1.0, shadow);
-                p.rect_filled(tab.translate(Vec2::new(0.0, 1.0)), 3.0, shadow);
-                p.rect_filled(line, 1.0, col);
-                p.rect_filled(tab, 3.0, col);
+            // trim marks: thin white lines with bracket feet pointing into the kept part [ ];
+            // when the playhead is on one (snapped or not) the two MERGE: that mark turns
+            // accent and a bit thicker and no separate playhead is drawn (owner 2026-11-29:
+            // both lines like before, but no playhead nudged beside the trim line)
+            for (bx, inward) in [(sx, 1.0_f32), (ex, -1.0)] {
+                let merged = (hx - bx).abs() < 1.5;
+                if merged {
+                    on_mark = true;
+                }
+                let col = if merged { theme::accent() } else { c("#f2f2f2") };
+                let w = if merged { 4.0 } else { 2.0 };
+                let (top, bottom) = (cy - 11.0, cy + 11.0);
+                let shadow = Color32::from_black_alpha(100);
+                let line = Rect::from_min_max(Pos2::new(bx - w / 2.0, top), Pos2::new(bx + w / 2.0, bottom));
+                let foot = |y0: f32| {
+                    let (a, b) = (bx, bx + inward * 6.0);
+                    Rect::from_min_max(Pos2::new(a.min(b), y0), Pos2::new(a.max(b), y0 + 2.0))
+                };
+                for r in [line, foot(top), foot(bottom - 2.0)] {
+                    p.rect_filled(r.translate(Vec2::new(0.0, 1.0)), 1.0, shadow);
+                }
+                for r in [line, foot(top), foot(bottom - 2.0)] {
+                    p.rect_filled(r, 1.0, col);
+                }
             }
         }
-        // knob (drawn last: on top of a grip when they meet)
-        let kr = if self.dragging { 8.0 } else if hot { 7.5 } else { 6.5 };
-        let k = Pos2::new(hx, cy);
-        p.circle_filled(k + Vec2::new(0.0, 1.0), kr + 1.0, Color32::from_black_alpha(80));
-        if snapped {
-            p.circle_stroke(k, kr + 3.0, egui::Stroke::new(2.0_f32, theme::accent()));
+        // playhead: an accent line with round ends, taller than the bar (merged into a trim
+        // mark when it sits on one)
+        if !on_mark {
+            let w = if self.dragging || hot { 5.0 } else { 4.0 };
+            let (top, bottom) = (cy - 11.0, cy + 11.0);
+            let line = Rect::from_min_max(Pos2::new(hx - w / 2.0, top), Pos2::new(hx + w / 2.0, bottom));
+            p.rect_filled(line.expand(1.0).translate(Vec2::new(0.0, 1.0)), w / 2.0 + 1.0, Color32::from_black_alpha(110));
+            p.rect_filled(line, w / 2.0, theme::accent());
         }
-        p.circle_filled(k, kr, c("#ffffff"));
-        // accent centre dot: the knob is "now", the white marks are trim edges
-        p.circle_filled(k, (kr * 0.38).max(2.5), theme::accent());
         // time label above the bar
         if let (Some(x), true) = (label_x, dur > 0.0) {
             let t = g.raw_x_to_val(x) / 10000.0 * dur;
