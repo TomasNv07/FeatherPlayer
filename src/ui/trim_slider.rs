@@ -292,16 +292,22 @@ impl TrimBar {
                 Some(TrimEnd::End) => self.trim_end == self.value,
                 None => self.dragging && (self.value == self.trim_start || self.value == self.trim_end),
             };
-            // grips: 7 x 20 px (22 while dragged), outside the kept part, with a centre notch
-            for (which, bx, side) in [(TrimEnd::Start, sx, -1.0_f32), (TrimEnd::End, ex, 1.0)] {
+            // trim marks (2026-11-29, a shape of their own so they read apart from the round
+            // knob and fit with it when snapped): a thin line through the bar plus a rounded
+            // tab hanging below it, pointing into the kept part (start ⌊, end ⌋)
+            for (which, bx, inward) in [(TrimEnd::Start, sx, 1.0_f32), (TrimEnd::End, ex, -1.0)] {
                 let active = self.trim_drag == Some(which);
-                let (gw, gh) = (7.0, if active { 22.0 } else { 20.0 });
-                let (x0, x1) = if side < 0.0 { (bx - gw, bx) } else { (bx, bx + gw) };
-                let grip = Rect::from_min_max(Pos2::new(x0, cy - gh / 2.0), Pos2::new(x1, cy + gh / 2.0));
-                p.rect_filled(grip.translate(Vec2::new(0.0, 1.0)), 3.0, Color32::from_black_alpha(90));
-                p.rect_filled(grip, 3.0, if active { theme::accent() } else { c("#f2f2f2") });
-                let notch = if active { theme::accent_fg() } else { c("#8a8aa0") };
-                p.line_segment([Pos2::new(grip.center().x, cy - 4.0), Pos2::new(grip.center().x, cy + 4.0)], egui::Stroke::new(1.5_f32, notch));
+                let col = if active { theme::accent() } else { c("#f2f2f2") };
+                let (top, bottom) = (cy - 9.0, cy + 12.0);
+                let line = Rect::from_min_max(Pos2::new(bx - 1.0, top), Pos2::new(bx + 1.0, bottom));
+                let tw = if active { 10.0 } else { 9.0 };
+                let (x0, x1) = if inward > 0.0 { (bx - 1.0, bx - 1.0 + tw) } else { (bx + 1.0 - tw, bx + 1.0) };
+                let tab = Rect::from_min_max(Pos2::new(x0, cy + 4.0), Pos2::new(x1, bottom));
+                let shadow = Color32::from_black_alpha(90);
+                p.rect_filled(line.translate(Vec2::new(0.0, 1.0)), 1.0, shadow);
+                p.rect_filled(tab.translate(Vec2::new(0.0, 1.0)), 3.0, shadow);
+                p.rect_filled(line, 1.0, col);
+                p.rect_filled(tab, 3.0, col);
             }
         }
         // knob (drawn last: on top of a grip when they meet)
@@ -312,6 +318,8 @@ impl TrimBar {
             p.circle_stroke(k, kr + 3.0, egui::Stroke::new(2.0_f32, theme::accent()));
         }
         p.circle_filled(k, kr, c("#ffffff"));
+        // accent centre dot: the knob is "now", the white marks are trim edges
+        p.circle_filled(k, (kr * 0.38).max(2.5), theme::accent());
         // time label above the bar
         if let (Some(x), true) = (label_x, dur > 0.0) {
             let t = g.raw_x_to_val(x) / 10000.0 * dur;
