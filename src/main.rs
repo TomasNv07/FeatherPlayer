@@ -60,9 +60,9 @@ fn main() -> eframe::Result<()> {
     }
     // Python: geometry 1160x650, minsize 860x480; the native frame is replaced by our title bar.
     // Owner's change 2026-11-24: a bit bigger by default (the height is then fitted 0.5 s after
-    // start so the video is 16:9, `FeatherApp::fit_16_9`)
+    // start so the video is 16:9, `FeatherApp::fit_16_9`); 2026-11-30: bigger again (1600 wide)
     let mut viewport = egui::ViewportBuilder::default()
-        .with_inner_size([1360.0, 810.0])
+        .with_inner_size([1600.0, 900.0])
         .with_min_inner_size([860.0, 480.0])
         .with_title("Feather Player")
         .with_decorations(false)

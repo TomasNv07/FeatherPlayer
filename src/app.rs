@@ -1198,12 +1198,20 @@ impl FeatherApp {
                     if let Some((x, y, w, h)) = window::window_rect(self.win.hwnd) {
                         let ppp = ctx.pixels_per_point();
                         let fixed_h = h as f32 - video.height() * ppp;
+                        let (mut x, mut y, mut w) = (x, y, w);
                         let mut target_h = (video.width() * ppp / ar).round() as i32 + fixed_h.round() as i32;
-                        // never taller than the screen's work area (small screens)
-                        if let Some((_, _, _, wh)) = window::work_area(self.win.hwnd) {
-                            target_h = target_h.min(wh);
+                        // never taller than the screen's work area (small screens): then the
+                        // window gets narrower too, so the video stays 16:9; kept on screen
+                        if let Some((wx, wy, ww, wh)) = window::work_area(self.win.hwnd) {
+                            if target_h > wh {
+                                w -= ((target_h - wh) as f32 * ar).round() as i32;
+                                target_h = wh;
+                            }
+                            w = w.min(ww);
+                            x = x.min(wx + ww - w).max(wx);
+                            y = y.min(wy + wh - target_h).max(wy);
                         }
-                        if (target_h - h).abs() > 1 {
+                        if (target_h - h).abs() > 1 || Some((x, y, w)) != window::window_rect(self.win.hwnd).map(|r| (r.0, r.1, r.2)) {
                             window::set_outer_rect(self.win.hwnd, x, y, w, target_h);
                         }
                     }
