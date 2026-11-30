@@ -131,10 +131,13 @@ impl<'a> Ghost<'a> {
         let state = if resp.is_pointer_button_down_on() { 2 } else if resp.hovered() { 1 } else { 0 };
         let (hover_fg, hover_bg, press_bg) = self.hover.unwrap_or((Color32::WHITE, theme::card_hover(), c("#12121e")));
         let p = ui.painter();
-        if state != 0 {
+        if let Some(bg) = self.idle_bg {
+            // a filled button: a smaller rounded chip with an even gap inside the pill
+            // (filling the whole rect touched the pill's rounded edge)
+            let chip = rect.shrink2(Vec2::new(2.0, 2.0));
+            p.rect_filled(chip, 6.0, match state { 2 => press_bg, 1 => hover_bg, _ => bg });
+        } else if state != 0 {
             p.rect_filled(rect, (RADIUS - 2.0).max(4.0), if state == 2 { press_bg } else { hover_bg });
-        } else if let Some(bg) = self.idle_bg {
-            p.rect_filled(rect, (RADIUS - 2.0).max(4.0), bg);
         }
         let col = if state == 0 { self.fg } else { hover_fg };
         let icol = if self.accent_icon { theme::accent() } else { col };
