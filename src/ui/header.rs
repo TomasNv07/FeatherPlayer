@@ -139,12 +139,12 @@ impl Header {
                             g = g
                                 .fg(egui::Color32::from_rgb(0xff, 0x6b, 0x6b))
                                 .idle_bg(theme::mix(bg, close_red, 0.24), {
-                                    // leftmost in the pill: reaches the pill's outer edge on the
-                                    // left, top and bottom (over its 2 px margin) with the pill's
-                                    // radius there, rounded on the right too
-                                    let r = theme::RADIUS as u8;
+                                    // leftmost in the pill: 1 px into the pill's 2 px margin on the
+                                    // left, top and bottom (just inside its border), rounded on
+                                    // the right too
+                                    let r = (theme::RADIUS - 1.0) as u8;
                                     egui::CornerRadius { nw: r, sw: r, ne: 6, se: 6 }
-                                }, egui::Rect::from_min_max(egui::pos2(2.0, 2.0), egui::pos2(0.0, 2.0)))
+                                }, egui::Rect::from_min_max(egui::pos2(1.0, 1.0), egui::pos2(0.0, 1.0)))
                                 .hover_colors(egui::Color32::from_rgb(0xff, 0x8a, 0x94), theme::mix(bg, close_red, 0.31), theme::mix(bg, close_red, 0.38));
                         }
                         let r = g
