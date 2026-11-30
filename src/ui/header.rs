@@ -125,12 +125,23 @@ impl Header {
                         let count = if n >= 1 { n.to_string() } else { String::new() };
                         let card = theme::card_bg();
                         let red = egui::Color32::from_rgb(0xff, 0x44, 0x55);
-                        let r = Ghost::new(&count)
+                        let mut g = Ghost::new(&count)
                             .icon("trash", 18.0)
                             .padx(8.0)
                             .font(theme::font_bold())
                             .text_left()
-                            .hover_colors(egui::Color32::from_rgb(0xff, 0x8a, 0x94), theme::mix(card, red, 0.22), theme::mix(card, red, 0.10))
+                            .hover_colors(egui::Color32::from_rgb(0xff, 0x8a, 0x94), theme::mix(card, red, 0.22), theme::mix(card, red, 0.10));
+                        if n >= 1 {
+                            // clips selected: reddish background, the title bar close button's
+                            // hover colour (owner 2026-11-30)
+                            let close_red = egui::Color32::from_rgb(0xe8, 0x45, 0x4a);
+                            let bg = theme::bg();
+                            g = g
+                                .fg(egui::Color32::from_rgb(0xff, 0x6b, 0x6b))
+                                .idle_bg(theme::mix(bg, close_red, 0.24))
+                                .hover_colors(egui::Color32::from_rgb(0xff, 0x8a, 0x94), theme::mix(bg, close_red, 0.31), theme::mix(bg, close_red, 0.38));
+                        }
+                        let r = g
                             .show(ui)
                             .on_hover_text("Delete selected clips");
                         if r.clicked() {

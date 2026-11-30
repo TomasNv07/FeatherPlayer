@@ -72,11 +72,13 @@ pub struct Ghost<'a> {
     pub hover: Option<(Color32, Color32, Color32)>,
     /// Label left of the icon.
     pub text_left: bool,
+    /// Background while not hovered (None = transparent).
+    pub idle_bg: Option<Color32>,
 }
 
 impl<'a> Ghost<'a> {
     pub fn new(text: &'a str) -> Self {
-        Ghost { text, icon: None, icon_size: 18.0, font: theme::font_ui(), fg: theme::text_muted(), padx: 12.0, arrow: false, accent_icon: false, width: 0.0, hover: None, text_left: false }
+        Ghost { text, icon: None, icon_size: 18.0, font: theme::font_ui(), fg: theme::text_muted(), padx: 12.0, arrow: false, accent_icon: false, width: 0.0, hover: None, text_left: false, idle_bg: None }
     }
     pub fn icon(mut self, name: &'static str, size: f32) -> Self {
         self.icon = Some(name);
@@ -115,6 +117,10 @@ impl<'a> Ghost<'a> {
         self.text_left = true;
         self
     }
+    pub fn idle_bg(mut self, c: Color32) -> Self {
+        self.idle_bg = Some(c);
+        self
+    }
 
     pub fn show(self, ui: &mut egui::Ui) -> egui::Response {
         let h = CTRL_H - 4.0;
@@ -127,6 +133,8 @@ impl<'a> Ghost<'a> {
         let p = ui.painter();
         if state != 0 {
             p.rect_filled(rect, (RADIUS - 2.0).max(4.0), if state == 2 { press_bg } else { hover_bg });
+        } else if let Some(bg) = self.idle_bg {
+            p.rect_filled(rect, (RADIUS - 2.0).max(4.0), bg);
         }
         let col = if state == 0 { self.fg } else { hover_fg };
         let icol = if self.accent_icon { theme::accent() } else { col };

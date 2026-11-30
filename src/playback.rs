@@ -20,6 +20,8 @@ pub struct Playback {
     loop_seek_t: Instant,
     loop_prev_playing: bool,
     seeking: bool,
+    /// where the playhead was when a trim line drag started (it goes back there on release)
+    trim_hold_pos: f64,
     seek_was_playing: bool,
     seek_last_val: i64,
     /// Position shown in the time label (may be held on the trim line).
@@ -39,6 +41,7 @@ impl Playback {
             loop_seek_t: long_ago,
             loop_prev_playing: false,
             seeking: false,
+            trim_hold_pos: 0.0,
             seek_was_playing: false,
             seek_last_val: -1,
             shown_pos: 0.0,
@@ -140,6 +143,7 @@ impl Playback {
                 BarEvent::TrimPress => {
                     // pause and freeze the bar so the seeks show a still frame
                     self.seeking = true;
+                    self.trim_hold_pos = p.pos;
                     if p.playing() {
                         p.pause();
                     }
@@ -157,9 +161,13 @@ impl Playback {
                     self.at_trim_end = false;
                     self.trim_past_ok = false;
                     let (s, e) = (self.bar.trim_start, self.bar.trim_end);
-                    // start playback over from the new start line
+                    // back to where the playhead was (owner 2026-11-30; Python jumped to the new
+                    // start line), kept inside the new trim range
                     if p.dur > 0.0 {
-                        p.seek(s / 10000.0 * p.dur);
+                        let (t0, t1) = (s / 10000.0 * p.dur, e / 10000.0 * p.dur);
+                        let t = self.trim_hold_pos.clamp(t0, t1.max(t0));
+                        p.seek(t);
+                        self.shown_pos = t;
                     }
                     saved = Some((s, e));
                 }
