@@ -80,14 +80,16 @@ fn c_raw(hex: &str) -> Color32 {
     Color32::from_hex(hex).unwrap_or(Color32::WHITE)
 }
 
-/// Title bar logo: pics/feather2.png (the bold outline, crisp at this size; owner 2026-12-01:
-/// the thickened feather.png looked blurry and its edges were cut off by the thickening), else
-/// feather.png thickened like Python `_set_titlebar_logo`. Trimmed to its alpha bbox, squared
+/// Title bar logo: pics/feather1.png slightly thickened (owner 2026-12-01: the thickened
+/// feather.png looked blurry and was cut off at the edges; feather2.png's outline was too
+/// wide), else feather.png thickened like Python `_set_titlebar_logo`. Trimmed to its alpha bbox, squared
 /// with a small transparent margin, shrunk with premultiplied alpha. No file = blank spot.
 fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let (path, thicken) = match super::super::tray::pic_path("feather2.png") {
-        Some(p) => (p, false),
-        None => (super::super::tray::pic_path("feather.png")?, true),
+    // (path, max filter radius): feather1.png = the thin clean outline (the app icon's),
+    // thickened a little so it holds up at 24 px
+    let (path, rad) = match super::super::tray::pic_path("feather1.png") {
+        Some(p) => (p, 2usize),
+        None => (super::super::tray::pic_path("feather.png")?, 4usize),
     };
     let src = image::open(path).ok()?.to_rgba8();
     let (w, h) = src.dimensions();
@@ -109,19 +111,19 @@ fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let side = inner + 2 * pad;
     let mut sq = image::RgbaImage::new(side, side);
     image::imageops::overlay(&mut sq, &crop, ((side - crop.width()) / 2) as i64, ((side - crop.height()) / 2) as i64);
-    if thicken {
-        // separable 9x9 max filter on alpha
+    if rad > 0 {
+        // separable (2 rad + 1)^2 max filter on alpha
         let n = side as usize;
         let a: Vec<u8> = sq.pixels().map(|p| p[3]).collect();
         let mut tmp = vec![0u8; n * n];
         for y in 0..n {
             for x in 0..n {
-                tmp[y * n + x] = (x.saturating_sub(4)..(x + 5).min(n)).map(|k| a[y * n + k]).max().unwrap_or(0);
+                tmp[y * n + x] = (x.saturating_sub(rad)..(x + rad + 1).min(n)).map(|k| a[y * n + k]).max().unwrap_or(0);
             }
         }
         for y in 0..n {
             for x in 0..n {
-                sq.get_pixel_mut(x as u32, y as u32)[3] = (y.saturating_sub(4)..(y + 5).min(n)).map(|k| tmp[k * n + x]).max().unwrap_or(0);
+                sq.get_pixel_mut(x as u32, y as u32)[3] = (y.saturating_sub(rad)..(y + rad + 1).min(n)).map(|k| tmp[k * n + x]).max().unwrap_or(0);
             }
         }
     }
