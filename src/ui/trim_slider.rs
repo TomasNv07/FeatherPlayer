@@ -295,20 +295,20 @@ impl TrimBar {
                 if merged {
                     on_mark = true;
                 }
-                let col = if merged { theme::accent() } else { c("#f2f2f2") };
-                let w = if merged { 4.0 } else { 2.0 };
-                let (top, bottom) = (cy - 11.0, cy + 11.0);
-                let shadow = Color32::from_black_alpha(100);
-                let line = Rect::from_min_max(Pos2::new(bx - w / 2.0, top), Pos2::new(bx + w / 2.0, bottom));
-                let foot = |y0: f32| {
-                    let (a, b) = (bx, bx + inward * 6.0);
-                    Rect::from_min_max(Pos2::new(a.min(b), y0), Pos2::new(a.max(b), y0 + 2.0))
-                };
-                for r in [line, foot(top), foot(bottom - 2.0)] {
-                    p.rect_filled(r.translate(Vec2::new(0.0, 1.0)), 1.0, shadow);
+                let col = if merged { theme::accent() } else { c("#f4f4f4") };
+                let w = if merged { 3.5 } else if hot { 2.5 } else { 2.0 };
+                // one smooth bracket stroke with rounded corners and round ends (2026-11-30:
+                // looked blocky as three separate rectangles), on a soft dark outline
+                let pts = bracket_points(bx, cy - 11.0, cy + 11.0, inward, 6.0, 3.0);
+                let outline = Color32::from_black_alpha(120);
+                let shadow_pts: Vec<Pos2> = pts.iter().map(|q| *q + Vec2::new(0.0, 0.5)).collect();
+                p.add(egui::Shape::line(shadow_pts.clone(), egui::Stroke::new(w + 2.0, outline)));
+                for q in [shadow_pts[0], *shadow_pts.last().unwrap()] {
+                    p.circle_filled(q, w / 2.0 + 1.0, outline);
                 }
-                for r in [line, foot(top), foot(bottom - 2.0)] {
-                    p.rect_filled(r, 1.0, col);
+                p.add(egui::Shape::line(pts.clone(), egui::Stroke::new(w, col)));
+                for q in [pts[0], *pts.last().unwrap()] {
+                    p.circle_filled(q, w / 2.0, col);
                 }
             }
         }
@@ -336,6 +336,29 @@ impl TrimBar {
             lp.galley(bubble.center() - galley.size() / 2.0, galley, theme::text_primary());
         }
     }
+}
+
+/// A trim mark `[` / `]` as one polyline: feet of `foot` px pointing `inward` (+1 right,
+/// -1 left) at `top` and `bottom`, joined to the vertical line by arcs of radius `r`.
+fn bracket_points(x: f32, top: f32, bottom: f32, inward: f32, foot: f32, r: f32) -> Vec<Pos2> {
+    let mut pts = vec![Pos2::new(x + inward * foot, top)];
+    let arc = |pts: &mut Vec<Pos2>, cx: f32, cy: f32, a0: f32, a1: f32| {
+        for i in 0..=6 {
+            let a = a0 + (a1 - a0) * i as f32 / 6.0;
+            pts.push(Pos2::new(cx + r * a.cos(), cy + r * a.sin()));
+        }
+    };
+    use std::f32::consts::{FRAC_PI_2, PI};
+    if inward > 0.0 {
+        // [ : top corner centre right-down of the corner, going counter-clockwise
+        arc(&mut pts, x + r, top + r, -FRAC_PI_2, -PI);
+        arc(&mut pts, x + r, bottom - r, PI, FRAC_PI_2);
+    } else {
+        arc(&mut pts, x - r, top + r, -FRAC_PI_2, 0.0);
+        arc(&mut pts, x - r, bottom - r, 0.0, FRAC_PI_2);
+    }
+    pts.push(Pos2::new(x + inward * foot, bottom));
+    pts
 }
 
 /// The fullscreen volume bar: like the seek bar there (thin white line, round knob).
