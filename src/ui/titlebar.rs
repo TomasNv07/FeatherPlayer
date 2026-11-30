@@ -7,7 +7,7 @@ use crate::theme;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 
 pub const BAR_H: f32 = 37.0;
-const LOGO_SIZE: f32 = 22.0;
+const LOGO_SIZE: f32 = 24.0; // incl. the transparent margin (was 22 without one)
 /// Resize strip thickness / corner size (Python `_RS_T`, `_RS_C`).
 const RS_T: f32 = 5.0;
 const RS_C: f32 = 10.0;
@@ -80,11 +80,15 @@ fn c_raw(hex: &str) -> Color32 {
     Color32::from_hex(hex).unwrap_or(Color32::WHITE)
 }
 
-/// Python `_set_titlebar_logo`: pics/feather.png (or feather2.png), trimmed to its alpha
-/// bbox, squared, outline thickened (9x9 max filter), shrunk with premultiplied alpha.
-/// No file = the spot stays blank.
+/// Title bar logo: pics/feather2.png (the bold outline, crisp at this size; owner 2026-12-01:
+/// the thickened feather.png looked blurry and its edges were cut off by the thickening), else
+/// feather.png thickened like Python `_set_titlebar_logo`. Trimmed to its alpha bbox, squared
+/// with a small transparent margin, shrunk with premultiplied alpha. No file = blank spot.
 fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let path = super::super::tray::pic_path("feather.png").or_else(|| super::super::tray::pic_path("feather2.png"))?;
+    let (path, thicken) = match super::super::tray::pic_path("feather2.png") {
+        Some(p) => (p, false),
+        None => (super::super::tray::pic_path("feather.png")?, true),
+    };
     let src = image::open(path).ok()?.to_rgba8();
     let (w, h) = src.dimensions();
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
@@ -100,21 +104,25 @@ fn load_logo(ctx: &egui::Context) -> Option<egui::TextureHandle> {
         return None;
     }
     let crop = image::imageops::crop_imm(&src, x0, y0, x1 - x0, y1 - y0).to_image();
-    let side = crop.width().max(crop.height());
+    let inner = crop.width().max(crop.height());
+    let pad = inner / 16; // room for the thickening and the resampling filter
+    let side = inner + 2 * pad;
     let mut sq = image::RgbaImage::new(side, side);
     image::imageops::overlay(&mut sq, &crop, ((side - crop.width()) / 2) as i64, ((side - crop.height()) / 2) as i64);
-    // thicken: separable 9x9 max filter on alpha
-    let n = side as usize;
-    let a: Vec<u8> = sq.pixels().map(|p| p[3]).collect();
-    let mut tmp = vec![0u8; n * n];
-    for y in 0..n {
-        for x in 0..n {
-            tmp[y * n + x] = (x.saturating_sub(4)..(x + 5).min(n)).map(|k| a[y * n + k]).max().unwrap_or(0);
+    if thicken {
+        // separable 9x9 max filter on alpha
+        let n = side as usize;
+        let a: Vec<u8> = sq.pixels().map(|p| p[3]).collect();
+        let mut tmp = vec![0u8; n * n];
+        for y in 0..n {
+            for x in 0..n {
+                tmp[y * n + x] = (x.saturating_sub(4)..(x + 5).min(n)).map(|k| a[y * n + k]).max().unwrap_or(0);
+            }
         }
-    }
-    for y in 0..n {
-        for x in 0..n {
-            sq.get_pixel_mut(x as u32, y as u32)[3] = (y.saturating_sub(4)..(y + 5).min(n)).map(|k| tmp[k * n + x]).max().unwrap_or(0);
+        for y in 0..n {
+            for x in 0..n {
+                sq.get_pixel_mut(x as u32, y as u32)[3] = (y.saturating_sub(4)..(y + 5).min(n)).map(|k| tmp[k * n + x]).max().unwrap_or(0);
+            }
         }
     }
     // premultiply, shrink, un-premultiply (no dark fringes)
@@ -157,7 +165,11 @@ impl TitleBar {
             }
             let p = ui.painter();
             if let Some(t) = &logo {
-                let r = Rect::from_center_size(Pos2::new(bar.left() + 12.0 + LOGO_SIZE / 2.0, bar.center().y), Vec2::splat(LOGO_SIZE));
+                // on whole pixels so the texture is drawn 1:1 (otherwise LINEAR blurs it)
+                let ppp = ctx.pixels_per_point();
+                let snap = |v: f32| (v * ppp).round() / ppp;
+                let min = Pos2::new(snap(bar.left() + 11.0), snap(bar.center().y - LOGO_SIZE / 2.0));
+                let r = Rect::from_min_size(min, Vec2::splat((LOGO_SIZE * ppp).round() / ppp));
                 p.image(t.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
             }
             p.text(bar.center(), egui::Align2::CENTER_CENTER, "Feather Player", theme::font_title(), theme::text_primary());
