@@ -1,5 +1,7 @@
 # Feather Player
 
+> **Note:** this app is vibecoded. It was built with an AI coding assistant (Claude Code), with the owner directing, testing and deciding how everything should look and work.
+
 Feather Player is a Windows desktop app for browsing and watching your personal video clips. It uses the mpv player for playback and FFmpeg for thumbnails and clip tools, and runs quietly in the system tray when you close the window.
 
 This is the Rust version of Feather Player. It looks and works like the earlier Python version and uses the same settings, so an existing install upgrades in place.
