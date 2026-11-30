@@ -47,6 +47,8 @@ pub struct ClipState {
 
 #[derive(Default)]
 pub struct PlayerView {
+    /// No clip folder chosen yet: the video area tells how to add one (set by the app).
+    pub no_folder: bool,
     audio_menu: bool,
     speed_menu: Option<Rect>,
     pub now_playing: String,
@@ -628,7 +630,11 @@ impl PlayerView {
                     }
                 }
             } else {
-                no_video(ui, rect, if p.path.is_some() { "Loading\u{2026}" } else { "Select a clip to play" });
+                if self.no_folder && p.path.is_none() {
+                    no_folder_hint(ui, rect);
+                } else {
+                    no_video(ui, rect, if p.path.is_some() { "Loading\u{2026}" } else { "Select a clip to play" });
+                }
             }
         });
         if p.loaded && !p.paused {
@@ -643,4 +649,40 @@ impl PlayerView {
 pub fn fmt_speed(s: f64) -> String {
     let t = format!("{s}");
     t.strip_suffix(".0").map(str::to_owned).unwrap_or(t)
+}
+
+/// First start, no clip folder yet (owner 2026-12-01): what to press, with the Folder button
+/// drawn the way it looks in the header.
+fn no_folder_hint(ui: &egui::Ui, rect: Rect) {
+    let p = ui.painter();
+    let c0 = rect.center();
+    let title = p.layout_no_wrap("No clips yet".into(), egui::FontId::new(16.0 * 96.0 / 72.0, theme::bold_family()), theme::text_primary());
+    let dim = theme::text_dim();
+    let font = theme::font_pt(11.0);
+    let before = p.layout_no_wrap("Click".into(), font.clone(), dim);
+    let after = p.layout_no_wrap("in the top-right corner".into(), font.clone(), dim);
+    let line2 = p.layout_no_wrap("and choose the folder your clips are saved in.".into(), font, dim);
+    // the Folder button: pill with the accent folder-plus icon and bold "Folder"
+    let label = p.layout_no_wrap("Folder".into(), theme::font_bold(), theme::text_primary());
+    let (icon, pad, gap) = (18.0, 10.0, 6.0);
+    let btn = Vec2::new(pad + icon + gap + label.size().x + pad, theme::CTRL_H);
+    let sp = 8.0;
+    let row_w = before.size().x + sp + btn.x + sp + after.size().x;
+    let total_h = title.size().y + 14.0 + btn.y + 6.0 + line2.size().y;
+    let mut y = c0.y - total_h / 2.0;
+    p.galley(Pos2::new(c0.x - title.size().x / 2.0, y), title.clone(), theme::text_primary());
+    y += title.size().y + 14.0;
+    let cy = y + btn.y / 2.0;
+    let mut x = c0.x - row_w / 2.0;
+    p.galley(Pos2::new(x, cy - before.size().y / 2.0), before.clone(), dim);
+    x += before.size().x + sp;
+    let b = Rect::from_min_size(Pos2::new(x, y), btn);
+    p.rect_filled(b, theme::RADIUS, theme::card_bg());
+    p.rect_stroke(b, theme::RADIUS, egui::Stroke::new(1.0_f32, theme::border()), egui::StrokeKind::Inside);
+    icons::paint(ui, Pos2::new(b.left() + pad + icon / 2.0, cy), "folder-plus", icon, theme::accent(), false, 1.9);
+    p.galley(Pos2::new(b.left() + pad + icon + gap, cy - label.size().y / 2.0), label, theme::text_primary());
+    x += btn.x + sp;
+    p.galley(Pos2::new(x, cy - after.size().y / 2.0), after, dim);
+    y += btn.y + 6.0;
+    p.galley(Pos2::new(c0.x - line2.size().x / 2.0, y), line2, dim);
 }

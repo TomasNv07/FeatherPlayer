@@ -1950,6 +1950,7 @@ impl eframe::App for FeatherApp {
             view_acts = self.view.controls(ctx, p, &mut self.pb, &clip, &self.tracks);
         }
         let p = self.player.as_mut().unwrap();
+        self.view.no_folder = self.prefs.folder.is_empty() && self.prefs.checked_folders.is_empty() && self.lib.videos.is_empty();
         let video = self.view.video(ctx, p, &mut self.pb);
         if fullscreen {
             view_acts = self.view.fullscreen_overlay(ctx, p, &mut self.pb, video);
