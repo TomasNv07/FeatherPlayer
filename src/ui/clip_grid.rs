@@ -484,7 +484,10 @@ impl ClipGrid {
         let line = ctx.options(|o| o.input_options.line_scroll_speed).max(1.0);
         let rh_now = row_h(ui.available_width()).2;
         let wheel = rh_now / 2.0 / line;
-        let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR | egui::scroll_area::ScrollSource::MOUSE_WHEEL).wheel_scroll_multiplier(Vec2::new(1.0, wheel));
+        let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]).scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR | egui::scroll_area::ScrollSource::MOUSE_WHEEL).wheel_scroll_multiplier(Vec2::new(1.0, wheel))
+            // empty strip at the bottom like the gap on the right (owner 2026-11-30: the window's
+            // bottom resize edge was hard to grab over the cards)
+            .max_height((ui.available_height() - 8.0).max(0.0));
         if self.last_rh > 0.0 && (rh_now - self.last_rh).abs() > 0.5 {
             // width changed: keep the same card at the top
             area = area.vertical_scroll_offset(self.scroll_rows * rh_now);
