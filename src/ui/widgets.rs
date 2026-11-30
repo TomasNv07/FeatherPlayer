@@ -74,11 +74,13 @@ pub struct Ghost<'a> {
     pub text_left: bool,
     /// Background while not hovered (None = transparent).
     pub idle_bg: Option<(Color32, egui::CornerRadius)>,
+    /// How far the filled background reaches past the button (min = left/top, max = right/bottom).
+    pub idle_grow: Rect,
 }
 
 impl<'a> Ghost<'a> {
     pub fn new(text: &'a str) -> Self {
-        Ghost { text, icon: None, icon_size: 18.0, font: theme::font_ui(), fg: theme::text_muted(), padx: 12.0, arrow: false, accent_icon: false, width: 0.0, hover: None, text_left: false, idle_bg: None }
+        Ghost { text, icon: None, icon_size: 18.0, font: theme::font_ui(), fg: theme::text_muted(), padx: 12.0, arrow: false, accent_icon: false, width: 0.0, hover: None, text_left: false, idle_bg: None, idle_grow: Rect::ZERO }
     }
     pub fn icon(mut self, name: &'static str, size: f32) -> Self {
         self.icon = Some(name);
@@ -117,8 +119,9 @@ impl<'a> Ghost<'a> {
         self.text_left = true;
         self
     }
-    pub fn idle_bg(mut self, c: Color32, round: egui::CornerRadius) -> Self {
+    pub fn idle_bg(mut self, c: Color32, round: egui::CornerRadius, grow: Rect) -> Self {
         self.idle_bg = Some((c, round));
+        self.idle_grow = grow;
         self
     }
 
@@ -134,7 +137,7 @@ impl<'a> Ghost<'a> {
         if let Some((bg, round)) = self.idle_bg {
             // a filled button: the whole button area, corners given by the caller so they
             // follow the pill's rounding
-            p.rect_filled(rect, round, match state { 2 => press_bg, 1 => hover_bg, _ => bg });
+            p.rect_filled(Rect::from_min_max(rect.min - self.idle_grow.min.to_vec2(), rect.max + self.idle_grow.max.to_vec2()), round, match state { 2 => press_bg, 1 => hover_bg, _ => bg });
         } else if state != 0 {
             p.rect_filled(rect, (RADIUS - 2.0).max(4.0), if state == 2 { press_bg } else { hover_bg });
         }
