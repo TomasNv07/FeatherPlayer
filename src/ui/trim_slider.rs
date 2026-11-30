@@ -273,7 +273,7 @@ impl TrimBar {
         let mut on_mark = false;
         if !self.trim_visible {
             p.rect_filled(track, th, theme::bar_track());
-            pill_part(p, track, track.left(), hx, theme::accent());
+            pill_part(p, track, track.left(), hx, c("#ffffff")); // white played part like before (owner 2026-11-30)
         } else {
             let sx = g.val_to_x(self.trim_start);
             let ex = g.val_to_x(self.trim_end);
@@ -284,7 +284,7 @@ impl TrimBar {
             p.rect_filled(kept_r, 0.0, kept);
             let fx = hx.clamp(sx, ex);
             if fx > sx {
-                p.rect_filled(Rect::from_min_max(Pos2::new(sx, track.top()), Pos2::new(fx, track.bottom())), 0.0, theme::accent());
+                p.rect_filled(Rect::from_min_max(Pos2::new(sx, track.top()), Pos2::new(fx, track.bottom())), 0.0, c("#ffffff"));
             }
             // trim marks: thin white lines with bracket feet pointing into the kept part [ ];
             // when the playhead is on one (snapped or not) the two MERGE: that mark turns
