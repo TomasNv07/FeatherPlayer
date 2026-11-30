@@ -6,8 +6,8 @@ use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 
 const HANDLE_R: f32 = 6.0; // pad = HANDLE_R + 2 (room for the knob and the trim grips)
 const TRIM_HIT: f32 = 12.0; // px hit radius for grabbing a trim handle
-const SNAP_PX: f32 = 12.0; // a dragged trim line snaps to the playhead within this
-const PH_SNAP_PX: f32 = 9.0; // the dragged playhead snaps to a trim line within this
+const SNAP_PX: f32 = 6.0; // a dragged trim line snaps to the playhead within this
+const PH_SNAP_PX: f32 = 5.0; // the dragged playhead snaps to a trim line within this
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrimEnd {
@@ -124,7 +124,7 @@ impl TrimBar {
     }
 
     fn show_with(&mut self, ui: &mut egui::Ui, width: f32, dur: f64, fs: bool) -> Vec<BarEvent> {
-        let h = 28.0;
+        let h = if fs { 28.0 } else { 32.0 };
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, h), Sense::click_and_drag());
         let g = Geo { rect, pad: HANDLE_R + 2.0 };
         let min_gap = if dur > 0.0 { (10000.0 / dur).floor().max(1.0) } else { 100.0 };
@@ -266,7 +266,7 @@ impl TrimBar {
     fn paint(&self, ui: &egui::Ui, g: &Geo, hot: bool, label_x: Option<f32>, dur: f64) {
         let p = ui.painter();
         let r = g.rect;
-        let th = if hot { 4.0 } else { 3.0 };
+        let th = if hot { 5.0 } else { 4.0 }; // 2026-11-30: taller (was 3 / 4)
         let cy = r.center().y;
         let track = Rect::from_min_max(Pos2::new(r.left() + g.pad, cy - th), Pos2::new(r.right() - g.pad, cy + th));
         let hx = g.val_to_x(self.value);
@@ -299,7 +299,7 @@ impl TrimBar {
                 let w = if merged { 3.5 } else if hot { 2.5 } else { 2.0 };
                 // one smooth bracket stroke with rounded corners and round ends (2026-11-30:
                 // looked blocky as three separate rectangles), on a soft dark outline
-                let pts = bracket_points(bx, cy - 11.0, cy + 11.0, inward, 6.0, 3.0);
+                let pts = bracket_points(bx, cy - 13.0, cy + 13.0, inward, 6.0, 3.0);
                 let outline = Color32::from_black_alpha(120);
                 let shadow_pts: Vec<Pos2> = pts.iter().map(|q| *q + Vec2::new(0.0, 0.5)).collect();
                 p.add(egui::Shape::line(shadow_pts.clone(), egui::Stroke::new(w + 2.0, outline)));
@@ -316,7 +316,7 @@ impl TrimBar {
         // mark when it sits on one)
         if !on_mark {
             let w = if self.dragging || hot { 5.0 } else { 4.0 };
-            let (top, bottom) = (cy - 11.0, cy + 11.0);
+            let (top, bottom) = (cy - 13.0, cy + 13.0);
             let line = Rect::from_min_max(Pos2::new(hx - w / 2.0, top), Pos2::new(hx + w / 2.0, bottom));
             p.rect_filled(line.expand(1.0).translate(Vec2::new(0.0, 1.0)), w / 2.0 + 1.0, Color32::from_black_alpha(110));
             p.rect_filled(line, w / 2.0, theme::accent());
