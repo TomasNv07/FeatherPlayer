@@ -301,7 +301,7 @@ impl PlayerView {
                 ui.add_space(4.0);
                 let (resp, hov) = round_btn(ui, Vec2::splat(34.0), 16.0);
                 if clip.trimmed {
-                    icons::paint(ui, resp.rect.center(), "x", 24.0, theme::accent(), false, 1.4);
+                    icons::paint(ui, resp.rect.center(), "x", 17.0, theme::accent(), false, 3.2); // 2026-11-30: smaller, bolder (was 24 / 1.4)
                 } else {
                     icons::paint(ui, resp.rect.center(), "scissors", 17.0, if hov { c("#bbbbbb") } else { theme::text_dim() }, false, 1.7);
                 }
