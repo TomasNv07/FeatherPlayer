@@ -73,7 +73,7 @@ pub struct Ghost<'a> {
     /// Label left of the icon.
     pub text_left: bool,
     /// Background while not hovered (None = transparent).
-    pub idle_bg: Option<Color32>,
+    pub idle_bg: Option<(Color32, egui::CornerRadius)>,
 }
 
 impl<'a> Ghost<'a> {
@@ -117,8 +117,8 @@ impl<'a> Ghost<'a> {
         self.text_left = true;
         self
     }
-    pub fn idle_bg(mut self, c: Color32) -> Self {
-        self.idle_bg = Some(c);
+    pub fn idle_bg(mut self, c: Color32, round: egui::CornerRadius) -> Self {
+        self.idle_bg = Some((c, round));
         self
     }
 
@@ -131,11 +131,10 @@ impl<'a> Ghost<'a> {
         let state = if resp.is_pointer_button_down_on() { 2 } else if resp.hovered() { 1 } else { 0 };
         let (hover_fg, hover_bg, press_bg) = self.hover.unwrap_or((Color32::WHITE, theme::card_hover(), c("#12121e")));
         let p = ui.painter();
-        if let Some(bg) = self.idle_bg {
-            // a filled button: a smaller rounded chip with an even gap inside the pill
-            // (filling the whole rect touched the pill's rounded edge)
-            let chip = rect.shrink2(Vec2::new(2.0, 2.0));
-            p.rect_filled(chip, 6.0, match state { 2 => press_bg, 1 => hover_bg, _ => bg });
+        if let Some((bg, round)) = self.idle_bg {
+            // a filled button: the whole button area, corners given by the caller so they
+            // follow the pill's rounding
+            p.rect_filled(rect, round, match state { 2 => press_bg, 1 => hover_bg, _ => bg });
         } else if state != 0 {
             p.rect_filled(rect, (RADIUS - 2.0).max(4.0), if state == 2 { press_bg } else { hover_bg });
         }

@@ -138,7 +138,13 @@ impl Header {
                             let bg = theme::bg();
                             g = g
                                 .fg(egui::Color32::from_rgb(0xff, 0x6b, 0x6b))
-                                .idle_bg(theme::mix(bg, close_red, 0.24))
+                                .idle_bg(theme::mix(bg, close_red, 0.24), {
+                                    // leftmost in the pill: left corners follow the pill's
+                                    // rounding (its radius minus the 2 px margin), right side
+                                    // square up to the divider
+                                    let r = (theme::RADIUS - 2.0) as u8;
+                                    egui::CornerRadius { nw: r, sw: r, ne: 0, se: 0 }
+                                })
                                 .hover_colors(egui::Color32::from_rgb(0xff, 0x8a, 0x94), theme::mix(bg, close_red, 0.31), theme::mix(bg, close_red, 0.38));
                         }
                         let r = g
