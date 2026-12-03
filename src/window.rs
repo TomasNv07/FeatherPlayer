@@ -1,6 +1,6 @@
 //! Win32 side of the main window (step 8): DWM dark frame + rounded corners, window rect /
-//! work area, single instance (same mutex + restore port as Python, so Python and Rust never
-//! run at the same time), and the "Start with Windows" Run-key entry.
+//! work area, single instance (named mutex + a loopback restore port; the names are the
+//! Python app's, kept as they are), and the "Start with Windows" Run-key entry.
 
 use eframe::egui;
 use std::sync::mpsc::Sender;
@@ -22,7 +22,6 @@ const SINGLE_INSTANCE_MUTEX: &str = "ClipsVideoPlayerApp_SingleInstance_Mutex";
 const RESTORE_PORT: u16 = 51873;
 const STARTUP_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const STARTUP_NAME: &str = "Feather Player";
-const STARTUP_LEGACY_NAME: &str = "Clips";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -463,17 +462,14 @@ pub fn set_startup(on: bool) -> bool {
     if on { set_run_value(STARTUP_NAME, &startup_command()) } else { delete_run_value(STARTUP_NAME) }
 }
 
-/// Python `_refresh_startup_entry`: if "Start with Windows" is on (also under the old "Clips"
-/// name), point it at this exe. Python only does this for the installed exe, never for the
+/// Python `_refresh_startup_entry`: if "Start with Windows" is on, point it at this exe. Python only does this for the installed exe, never for the
 /// script; here a build inside a cargo `target` folder counts as "the script".
 pub fn refresh_startup_entry() {
     let dev = std::env::current_exe().map(|p| p.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target"))).unwrap_or(true);
     if dev {
         return;
     }
-    let was_on = run_value_exists(STARTUP_NAME) || run_value_exists(STARTUP_LEGACY_NAME);
-    delete_run_value(STARTUP_LEGACY_NAME);
-    if was_on {
+    if run_value_exists(STARTUP_NAME) {
         set_run_value(STARTUP_NAME, &startup_command());
     }
 }

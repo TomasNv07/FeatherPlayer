@@ -1,12 +1,12 @@
 //! Clip folder scanning (background thread), ffprobe durations and ffmpeg thumbnails
 //! (worker threads). Ported from FeatherPlayer `_load_folders`, `_load_thumbnails`, `get_thumb`.
 //!
-//! Compatibility with the Python app:
+//! Formats kept from the retired Python app (existing data depends on them):
 //! - Clip paths are built like Python `os.scandir` (`base + "\\" + name`), because the path
 //!   string is the key for starred/liked/durations/trims in the prefs file.
 //! - Thumbnails go to `<data>\.clipplayer_cache\<md5>.jpg` with the same cache key
-//!   (`md5("{path}|{size}|{mtime}|tw140")`, mtime as Python's float repr), so existing
-//!   thumbnails are reused and both apps share the cache.
+//!   (`md5("{path}|{size}|{mtime}|tw140")`, mtime as Python's float repr), so the existing
+//!   thumbnails keep being used.
 
 use crate::prefs;
 use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};

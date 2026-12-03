@@ -1,4 +1,5 @@
-//! Data folder, `settings.json` and the clip prefs file, compatible with the Python app.
+//! Data folder, `settings.json` and the clip prefs file. The formats are the ones the retired
+//! Python app used (kept so existing data keeps working).
 //!
 //! Files in the data folder (`%USERPROFILE%\FeatherPlayer`):
 //! - `settings.json`: app settings, pretty-printed (indent 2), written via `.tmp` + rename.
@@ -8,8 +9,7 @@
 //!   (newest 30 kept). A save that would empty all protected keys while the file on disk
 //!   has data is refused. If the main file is missing/empty/broken, the newest backup is loaded.
 //!
-//! Unlike Python, keys this port does not know yet are kept on save (Python only writes its
-//! own fixed key list), so nothing written by the Python app is lost.
+//! Unknown keys are kept on save, so nothing in the file is ever lost.
 
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -27,23 +27,14 @@ const PROTECTED_KEYS: [&str; 6] = ["starred", "liked", "category_renames", "keyw
 // Data folder
 // ---------------------------------------------------------------------------------------------
 
-/// `%USERPROFILE%\FeatherPlayer`. On first run an old `FeatherLauncher2` folder is renamed to it;
-/// if that rename fails the old folder keeps being used (Python `_resolve_data_dir`).
+/// `%USERPROFILE%\FeatherPlayer`. (The Python app's move from the old `FeatherLauncher2` folder
+/// was dropped 2026-12-03: the Python app is retired.)
 pub fn data_dir() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
         let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
-        resolve_data_dir(&home)
+        home.join("FeatherPlayer")
     })
-}
-
-fn resolve_data_dir(home: &Path) -> PathBuf {
-    let new = home.join("FeatherPlayer");
-    let old = home.join("FeatherLauncher2");
-    if !new.exists() && old.is_dir() && fs::rename(&old, &new).is_err() {
-        return old;
-    }
-    new
 }
 
 fn read_json_object(path: &Path) -> Option<Map<String, Value>> {
@@ -236,7 +227,7 @@ impl Prefs {
         p
     }
 
-    /// Back-compat folder fixes done on load by the Python app.
+    /// Folder list fixes on load: the current folder is always saved and the active one first.
     fn fix_folders(&mut self) {
         if !self.folder.is_empty() && !self.saved_folders.contains(&self.folder) {
             self.saved_folders.push(self.folder.clone());
@@ -539,11 +530,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn migrates_old_folder() {
-        let home = tmp("migrate");
-        fs::create_dir_all(home.join("FeatherLauncher2")).unwrap();
-        assert_eq!(resolve_data_dir(&home), home.join("FeatherPlayer"));
-        assert!(home.join("FeatherPlayer").is_dir() && !home.join("FeatherLauncher2").exists());
-    }
 }
