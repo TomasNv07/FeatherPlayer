@@ -247,6 +247,7 @@ impl FeatherApp {
     pub fn new(cc: &eframe::CreationContext<'_>, lib: Option<PathBuf>, file: Option<String>, minimized: bool) -> Self {
         theme::apply(&cc.egui_ctx);
         let hwnd = window::hwnd_of(cc);
+        cc.egui_ctx.request_repaint_after(Duration::from_secs(4)); // first folder check (`folder_watch_tick`)
         window::apply_dark_frame(hwnd, theme::bg());
         // winit has registered for raw mouse input by now; moving the mouse starved the redraws
         window::stop_raw_mouse_input();
@@ -575,7 +576,8 @@ impl FeatherApp {
     fn folder_watch_tick(&mut self, ctx: &egui::Context) {
         let now = Instant::now();
         if now < self.watch.next {
-            ctx.request_repaint_after(self.watch.next - now);
+            // the repaint for `next` was asked for when it was set; asking again every frame
+            // (deadline - now) kept the idle window at ~10 frames/s (found 2026-12-03)
             return;
         }
         self.watch.next = now + Duration::from_secs(3);

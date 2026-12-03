@@ -383,3 +383,61 @@ impl Drop for Core {
         self.shutdown();
     }
 }
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn cpu_secs() -> f64 {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let z = || FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut a, mut b, mut k, mut u) = (z(), z(), z(), z());
+        unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut b, &mut k, &mut u) };
+        let t = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e7;
+        t(k) + t(u)
+    }
+
+    /// Opening time + CPU, CPU vs GPU decoding, on a real clip (FP_BENCH_CLIP):
+    /// `cargo test --release -- --ignored bench_hwdec --nocapture --test-threads 1`
+    #[test]
+    #[ignore]
+    fn bench_hwdec() {
+        let clip = std::env::var("FP_BENCH_CLIP").expect("FP_BENCH_CLIP");
+        for hw in ["no", "nvdec-copy", "d3d11va-copy"] {
+            let core = Core::load(&default_candidates()).unwrap();
+            core.init(&[("vo", "null"), ("idle", "yes"), ("keep-open", "yes"), ("terminal", "no"), ("hwdec", hw), ("?gpu-hwdec-interop", "no"), ("ao", "null"), ("start", "50%"), ("?load-scripts", "no")]).unwrap();
+            core.observe("hwdec-current", FORMAT_STRING);
+            let t0 = Instant::now();
+            core.cmd_async(&["loadfile", &clip]).unwrap();
+            let mut open = None;
+            let mut cur = String::new();
+            let c0 = cpu_secs();
+            while t0.elapsed() < Duration::from_secs(10) {
+                let e = core.next_event();
+                if let Some((n, PropVal::Str(s))) = &e.prop {
+                    if n == "hwdec-current" { cur = s.clone(); }
+                }
+                if e.id == EV_PLAYBACK_RESTART && open.is_none() {
+                    open = Some(t0.elapsed());
+                    break;
+                }
+                if e.id == EV_NONE { std::thread::sleep(Duration::from_millis(1)); }
+            }
+            let c1 = cpu_secs();
+            std::thread::sleep(Duration::from_secs(6)); // playing
+            let c2 = cpu_secs();
+            for _ in 0..200 {
+                let e = core.next_event();
+                if let Some((n, PropVal::Str(s))) = &e.prop { if n == "hwdec-current" { cur = s.clone(); } }
+                if e.id == EV_NONE { break; }
+            }
+            println!("hwdec={hw:10} used={cur:12} open={:?} open-cpu={:.2}s play-cpu={:.0}%", open, c1 - c0, (c2 - c1) / 6.0 * 100.0);
+            let t = Instant::now();
+            drop(core);
+            println!("   shutdown {:?}", t.elapsed());
+        }
+    }
+}
+
