@@ -2,7 +2,7 @@
 //! No import library is needed: the DLL / .so is opened with libloading.
 
 use libloading::Library;
-use std::ffi::{c_char, c_int, c_ulong, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -17,12 +17,9 @@ pub struct Event {
 }
 
 pub const EV_NONE: c_int = 0;
-pub const EV_SHUTDOWN: c_int = 1;
-pub const EV_END_FILE: c_int = 7;
 pub const EV_FILE_LOADED: c_int = 8;
 pub const EV_PLAYBACK_RESTART: c_int = 21;
 
-const FORMAT_DOUBLE: c_int = 5;
 pub const FORMAT_STRING: c_int = 1;
 pub const FORMAT_FLAG: c_int = 3;
 pub const FORMAT_DBL: c_int = 5;
@@ -77,8 +74,6 @@ struct OpenGlFbo {
 
 pub struct Core {
     _lib: Library,
-    pub lib_path: PathBuf,
-    pub api_version: c_ulong,
     h: AtomicPtr<c_void>,
     render_ctx: AtomicPtr<c_void>,
     /// raw `Box<egui::Context>` used by the update callback (freed in `shutdown`)
@@ -87,11 +82,6 @@ pub struct Core {
     f_create: unsafe extern "C" fn() -> Handle,
     f_initialize: unsafe extern "C" fn(Handle) -> c_int,
     f_set_option_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
-    f_set_property_string: unsafe extern "C" fn(Handle, *const c_char, *const c_char) -> c_int,
-    f_get_property_string: unsafe extern "C" fn(Handle, *const c_char) -> *mut c_char,
-    f_get_property: unsafe extern "C" fn(Handle, *const c_char, c_int, *mut c_void) -> c_int,
-    f_free: unsafe extern "C" fn(*mut c_void),
-    f_command: unsafe extern "C" fn(Handle, *mut *const c_char) -> c_int,
     f_command_async: unsafe extern "C" fn(Handle, u64, *mut *const c_char) -> c_int,
     f_set_property_async: unsafe extern "C" fn(Handle, u64, *const c_char, c_int, *mut c_void) -> c_int,
     f_observe_property: unsafe extern "C" fn(Handle, u64, *const c_char, c_int) -> c_int,
@@ -163,17 +153,10 @@ impl Core {
                 })?
             };
         }
-        let api: unsafe extern "C" fn() -> c_ulong = sym!(b"mpv_client_api_version\0");
-        let api_version = api();
         Ok(Core {
             f_create: sym!(b"mpv_create\0"),
             f_initialize: sym!(b"mpv_initialize\0"),
             f_set_option_string: sym!(b"mpv_set_option_string\0"),
-            f_set_property_string: sym!(b"mpv_set_property_string\0"),
-            f_get_property_string: sym!(b"mpv_get_property_string\0"),
-            f_get_property: sym!(b"mpv_get_property\0"),
-            f_free: sym!(b"mpv_free\0"),
-            f_command: sym!(b"mpv_command\0"),
             f_command_async: sym!(b"mpv_command_async\0"),
             f_set_property_async: sym!(b"mpv_set_property_async\0"),
             f_observe_property: sym!(b"mpv_observe_property\0"),
@@ -188,8 +171,6 @@ impl Core {
             h: AtomicPtr::new(std::ptr::null_mut()),
             render_ctx: AtomicPtr::new(std::ptr::null_mut()),
             update_ctx: AtomicPtr::new(std::ptr::null_mut()),
-            api_version,
-            lib_path,
             _lib: lib,
         })
     }
@@ -322,34 +303,9 @@ impl Core {
         self.cmd_async(args)
     }
 
-    /// Blocking command (only for shutdown-time use).
-    #[allow(dead_code)]
-    pub fn cmd_sync(&self, args: &[&str]) -> Result<(), String> {
-        let h = self.handle();
-        if h.is_null() {
-            return Err("mpv not running".into());
-        }
-        let owned: Vec<CString> = args.iter().map(|a| CString::new(*a).unwrap()).collect();
-        let mut ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
-        ptrs.push(std::ptr::null());
-        let r = unsafe { (self.f_command)(h, ptrs.as_mut_ptr()) };
-        if r < 0 { Err(format!("{args:?}: {}", self.err(r))) } else { Ok(()) }
-    }
-
     /// Property sets are always async too (see `cmd`).
     pub fn set(&self, name: &str, value: &str) -> Result<(), String> {
         self.set_async(name, value)
-    }
-
-    #[allow(dead_code)]
-    pub fn set_sync(&self, name: &str, value: &str) -> Result<(), String> {
-        let h = self.handle();
-        if h.is_null() {
-            return Err("mpv not running".into());
-        }
-        let (n, v) = (CString::new(name).unwrap(), CString::new(value).unwrap());
-        let r = unsafe { (self.f_set_property_string)(h, n.as_ptr(), v.as_ptr()) };
-        if r < 0 { Err(format!("set {name}={value}: {}", self.err(r))) } else { Ok(()) }
     }
 
     /// Queue a command without waiting for it. Use for anything that can make mpv's core wait
@@ -379,43 +335,6 @@ impl Core {
         const FORMAT_STRING: c_int = 1;
         let r = unsafe { (self.f_set_property_async)(h, 0, n.as_ptr(), FORMAT_STRING, &mut p as *mut *const c_char as *mut c_void) };
         if r < 0 { Err(format!("set {name}={value}: {}", self.err(r))) } else { Ok(()) }
-    }
-
-    // Blocking reads: not used per frame any more (observed properties instead, see
-    // `Player::poll`); kept for one-off use.
-    #[allow(dead_code)]
-    pub fn get(&self, name: &str) -> Option<String> {
-        let h = self.handle();
-        if h.is_null() {
-            return None;
-        }
-        let n = CString::new(name).unwrap();
-        unsafe {
-            let p = (self.f_get_property_string)(h, n.as_ptr());
-            if p.is_null() {
-                return None;
-            }
-            let s = CStr::from_ptr(p).to_string_lossy().into_owned();
-            (self.f_free)(p as *mut c_void);
-            Some(s)
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn getf(&self, name: &str) -> Option<f64> {
-        let h = self.handle();
-        if h.is_null() {
-            return None;
-        }
-        let n = CString::new(name).unwrap();
-        let mut v: f64 = 0.0;
-        let r = unsafe { (self.f_get_property)(h, n.as_ptr(), FORMAT_DOUBLE, &mut v as *mut f64 as *mut c_void) };
-        if r < 0 { None } else { Some(v) }
-    }
-
-    #[allow(dead_code)]
-    pub fn flag(&self, name: &str) -> bool {
-        self.get(name).map(|s| s == "yes").unwrap_or(false)
     }
 
     /// Have mpv report changes of `name` as PROPERTY_CHANGE events (no blocking reads needed).

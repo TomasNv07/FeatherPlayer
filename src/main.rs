@@ -26,7 +26,6 @@ mod media;
 mod playback;
 mod mpv;
 mod player;
-#[allow(dead_code)] // API used by later porting steps
 mod prefs;
 mod scanner;
 mod sync;
