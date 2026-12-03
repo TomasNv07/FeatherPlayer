@@ -404,7 +404,8 @@ pub fn slim_slider(ui: &mut egui::Ui, width: f32, value: f64, max: f64) -> Optio
         }
     }
     let v = out.unwrap_or(value);
-    // same look as the playback bar (2026-11-29): thin track, accent fill, round white knob
+    // same look as the playback bar: thin track, white fill, and (owner 2026-12-03) an
+    // accent line with round ends taller than the bar instead of the round white knob
     let hot = resp.hovered() || resp.is_pointer_button_down_on();
     let p = ui.painter();
     let th = if hot { 4.0 } else { 3.0 };
@@ -412,10 +413,11 @@ pub fn slim_slider(ui: &mut egui::Ui, width: f32, value: f64, max: f64) -> Optio
     let track = Rect::from_min_max(Pos2::new(rect.left() + pad, cy - th), Pos2::new(rect.right() - pad, cy + th));
     p.rect_filled(track, th, theme::bar_track());
     let hx = rect.left() + pad + (v / max) as f32 * w;
-    pill_part(p, track, track.left(), hx, theme::accent());
-    let kr = if hot { 7.0 } else { 6.0 };
-    p.circle_filled(Pos2::new(hx, cy + 1.0), kr + 1.0, Color32::from_black_alpha(80));
-    p.circle_filled(Pos2::new(hx, cy), kr, c("#ffffff"));
+    pill_part(p, track, track.left(), hx, c("#ffffff"));
+    let lw = if hot { 5.0 } else { 4.0 };
+    let line = Rect::from_min_max(Pos2::new(hx - lw / 2.0, cy - 8.0), Pos2::new(hx + lw / 2.0, cy + 8.0));
+    p.rect_filled(line.expand(1.0).translate(Vec2::new(0.0, 1.0)), lw / 2.0 + 1.0, Color32::from_black_alpha(110));
+    p.rect_filled(line, lw / 2.0, theme::accent());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
