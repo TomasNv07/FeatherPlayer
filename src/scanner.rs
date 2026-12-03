@@ -180,6 +180,8 @@ pub struct ScannedClip {
     pub path: String,
     pub sort_mtime: f64,
     pub size: u64,
+    /// File modified time (Unix seconds).
+    pub mtime: f64,
     /// Filename date, else file mtime, local time (Python `clip_dt`).
     pub clip_dt: Option<NaiveDateTime>,
 }
@@ -195,7 +197,7 @@ fn file_entry(path: String, name: &str, md: &std::fs::Metadata) -> ScannedClip {
     let mtime = md.modified().map(py_mtime).unwrap_or(0.0);
     let sort_mtime = fn_dt.as_ref().map(local_timestamp).unwrap_or(mtime);
     let clip_dt = fn_dt.or_else(|| local_from_ts(mtime));
-    ScannedClip { path, sort_mtime, size: md.len(), clip_dt }
+    ScannedClip { path, sort_mtime, size: md.len(), mtime, clip_dt }
 }
 
 fn list_dir(base: &str) -> Vec<(String, String, std::fs::FileType)> {
@@ -210,7 +212,7 @@ fn list_dir(base: &str) -> Vec<(String, String, std::fs::FileType)> {
 }
 
 /// Clips directly in `base` and one level of subfolders (no symlinks followed).
-fn scan_dir(base: &str, out: &mut Vec<ScannedClip>) {
+pub(crate) fn scan_dir(base: &str, out: &mut Vec<ScannedClip>) {
     for (path, name, ft) in list_dir(base) {
         if ft.is_file() && ext_ok(&name) {
             if let Ok(md) = std::fs::symlink_metadata(&path) {

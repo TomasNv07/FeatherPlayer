@@ -27,6 +27,7 @@ mod playback;
 mod mpv;
 mod player;
 mod prefs;
+mod relink;
 mod scanner;
 mod sync;
 mod theme;

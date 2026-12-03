@@ -5,6 +5,7 @@ use crate::media::{self, CompressCtl, MediaMsg, TrimJob};
 use crate::playback::Playback;
 use crate::player::{Player, Start};
 use crate::prefs::{self, JsonGet, Prefs};
+use crate::relink;
 use crate::scanner::{self, Msg, Scanner};
 use crate::sync::{self, ClipMeta, Cloud};
 use crate::theme::{self, c};
@@ -66,6 +67,8 @@ pub struct FeatherApp {
     start_zero: HashSet<String>,
     /// Saved playback speed per clip (settings `clip_speeds`), 1x clips are not listed.
     clip_speed: HashMap<String, f64>,
+    /// Size + mtime of clips that have info, to follow them when renamed (`relink`).
+    clip_index: relink::Index,
     trim_gpu: bool,
     dur_dirty: Option<Instant>,
     /// Scan ids started as silent refreshes (keep the open clip).
@@ -290,6 +293,7 @@ impl FeatherApp {
             start_always: st.get_bool("always_start_beginning", false),
             start_zero: st.get_str_list("start_from_beginning_clips").into_iter().collect(),
             clip_speed,
+            clip_index: relink::load_index(),
             trim_gpu: st.get_bool("trim_use_gpu", true),
             dur_dirty: None,
             auto_scans: HashSet::new(),
@@ -703,6 +707,7 @@ impl FeatherApp {
                     }
                     let auto = self.auto_scans.remove(&r.scan_id);
                     self.loaded_once = true;
+                    self.relink(&r.clips);
                     let new: HashSet<String> = self.lib.apply_scan(r, &mut self.prefs, auto).into_iter().collect();
                     let current: HashSet<&String> = self.lib.videos.iter().collect();
                     self.grid.thumbs.retain(|k, _| current.contains(k));
@@ -850,9 +855,79 @@ impl FeatherApp {
     /// Python `_mark_start_zero`: this clip opens at 0:00 from now on.
     fn mark_start_zero(&mut self, path: &str) {
         self.start_zero.insert(path.to_owned());
+        self.save_start_zero();
+    }
+
+    fn save_start_zero(&self) {
         let mut v: Vec<&String> = self.start_zero.iter().collect();
         v.sort();
         prefs::save_setting("start_from_beginning_clips", Value::Array(v.into_iter().map(|s| Value::String(s.clone())).collect()));
+    }
+
+    fn save_clip_speeds(&self) {
+        let m: serde_json::Map<String, Value> = self.clip_speed.iter().map(|(k, v)| (k.clone(), Value::from(*v))).collect();
+        prefs::save_setting("clip_speeds", Value::Object(m));
+    }
+
+    /// Clips renamed or moved outside the app keep their info (`relink`), then the index of
+    /// clips with info is brought up to date. Runs before each scan result is applied.
+    fn relink(&mut self, clips: &[scanner::ScannedClip]) {
+        let records = self.cloud.records();
+        let mut info: HashSet<String> = self.prefs.info_keys().cloned().collect();
+        info.extend(self.tracks.clip_keys().cloned());
+        info.extend(self.clip_speed.keys().cloned());
+        info.extend(self.start_zero.iter().cloned());
+        info.extend(records.iter().map(|(p, _)| p.clone()));
+        let scanned: HashSet<&str> = clips.iter().map(|c| c.path.as_str()).collect();
+        let orphans = relink::orphans(info.iter(), &scanned);
+        if !orphans.is_empty() {
+            let rec: HashMap<&str, (u64, f64)> = records.iter().filter_map(|(p, k)| Some((p.as_str(), (*k)?))).collect();
+            let o: Vec<(String, Option<(u64, f64)>)> = orphans.iter().map(|p| (p.clone(), self.clip_index.get(p).copied().or_else(|| rec.get(p.as_str()).copied()))).collect();
+            let cands: Vec<(String, u64, f64)> = clips.iter().filter(|c| !info.contains(&c.path)).map(|c| (c.path.clone(), c.size, c.mtime)).collect();
+            let moves = relink::find_moves(&o, &cands);
+            if !moves.is_empty() {
+                let (mut speeds, mut zero) = (false, false);
+                for (old, new) in &moves {
+                    self.prefs.rename_clip(old, new);
+                    if let Some(v) = self.clip_speed.remove(old) {
+                        self.clip_speed.insert(new.clone(), v);
+                        speeds = true;
+                    }
+                    if self.start_zero.remove(old) {
+                        self.start_zero.insert(new.clone());
+                        zero = true;
+                    }
+                    if let Some(t) = self.track_cache.remove(old) {
+                        self.track_cache.entry(new.clone()).or_insert(t);
+                        self.tracks_dirty.get_or_insert_with(Instant::now);
+                    }
+                    if let Some(k) = self.clip_index.remove(old) {
+                        self.clip_index.insert(new.clone(), k);
+                    }
+                    info.remove(old);
+                    info.insert(new.clone());
+                }
+                if speeds {
+                    self.save_clip_speeds();
+                }
+                if zero {
+                    self.save_start_zero();
+                }
+                self.tracks.rename_clips(&moves);
+                self.cloud.rename_clips(&moves);
+                self.prefs.save();
+            }
+        }
+        let mut idx: relink::Index = clips.iter().filter(|c| info.contains(&c.path)).map(|c| (c.path.clone(), (c.size, c.mtime))).collect();
+        for (p, k) in &self.clip_index {
+            if info.contains(p) && !idx.contains_key(p) {
+                idx.insert(p.clone(), *k);
+            }
+        }
+        if idx != self.clip_index {
+            self.clip_index = idx;
+            relink::save_index(&self.clip_index);
+        }
     }
 
     /// Python `_copy_clip_settings`: a compressed copy keeps the source's tracks, volumes, speed.
@@ -860,8 +935,7 @@ impl FeatherApp {
         self.tracks.copy_clip(src, dst);
         if let Some(s) = self.clip_speed.get(src).copied() {
             self.clip_speed.insert(dst.to_owned(), s);
-            let m: serde_json::Map<String, Value> = self.clip_speed.iter().map(|(k, v)| (k.clone(), Value::from(*v))).collect();
-            prefs::save_setting("clip_speeds", Value::Object(m));
+            self.save_clip_speeds();
         }
     }
 
@@ -1074,8 +1148,7 @@ impl FeatherApp {
                 } else {
                     self.clip_speed.remove(&path);
                 }
-                let m: serde_json::Map<String, Value> = self.clip_speed.iter().map(|(k, v)| (k.clone(), Value::from(*v))).collect();
-                prefs::save_setting("clip_speeds", Value::Object(m));
+                self.save_clip_speeds();
             }
             ViewAction::TrimSaved(s, e) => {
                 // Python `_apply_trim`

@@ -284,7 +284,7 @@ impl Library {
         let now = Local::now().naive_local();
         self.info.clear();
         self.videos = r.clips.iter().map(|c| c.path.clone()).collect();
-        for ScannedClip { path, sort_mtime, size, clip_dt } in r.clips {
+        for ScannedClip { path, sort_mtime, size, clip_dt, .. } in r.clips {
             let date_str = clip_dt.map(|d| d.format("%d-%m-%Y  %H:%M").to_string()).unwrap_or_default();
             let mb_str = format!("{:.1} MB", size as f64 / (1024.0 * 1024.0));
             let ago_str = clip_dt.as_ref().map(|d| ago(d, &now)).unwrap_or_default();

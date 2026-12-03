@@ -192,6 +192,29 @@ impl Cloud {
         Cloud { sh, folder, since, mode, games, share_info, last_tick: Instant::now() }
     }
 
+    /// Clips with a cloud record: path -> (size, mtime) of the copied file.
+    pub fn records(&self) -> Vec<(String, Option<(u64, f64)>)> {
+        let c = self.sh.copied.lock().unwrap();
+        c.iter().map(|(p, r)| (p.clone(), rec_size(r).zip(r.get(1).and_then(|t| t.as_f64())))).collect()
+    }
+
+    /// Clips renamed or moved (`relink`): their record follows them, so they aren't copied again.
+    pub fn rename_clips(&self, moves: &[(String, String)]) {
+        let mut changed = false;
+        {
+            let mut c = self.sh.copied.lock().unwrap();
+            for (old, new) in moves {
+                if let Some(r) = c.shift_remove(old) {
+                    c.entry(new.clone()).or_insert(r);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.sh.save_copied();
+        }
+    }
+
     pub fn enabled(&self) -> bool {
         self.sh.enabled.load(Ordering::SeqCst)
     }

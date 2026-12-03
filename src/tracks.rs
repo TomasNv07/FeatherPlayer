@@ -370,6 +370,29 @@ impl AudioTracks {
         }
     }
 
+    /// Clips with their own track choices or volumes.
+    pub fn clip_keys(&self) -> impl Iterator<Item = &String> {
+        self.clip_sel.keys().chain(self.clip_vol.keys())
+    }
+
+    /// Clips renamed or moved (`relink`): their choices follow them.
+    pub fn rename_clips(&mut self, moves: &[(String, String)]) {
+        let mut changed = false;
+        for (old, new) in moves {
+            if let Some(v) = self.clip_sel.remove(old) {
+                self.clip_sel.insert(new.clone(), v);
+                changed = true;
+            }
+            if let Some(v) = self.clip_vol.remove(old) {
+                self.clip_vol.insert(new.clone(), v);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_clips();
+        }
+    }
+
     /// Python `_copy_clip_settings` (audio part): a new file made from a clip keeps its
     /// tracks and volumes.
     pub fn copy_clip(&mut self, src: &str, dst: &str) {

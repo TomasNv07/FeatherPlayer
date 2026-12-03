@@ -294,6 +294,27 @@ impl Prefs {
         self.raw_map_mut("durations").shift_remove(path);
     }
 
+    /// Keys of clips that have the user's info here (stars, likes, trims).
+    pub fn info_keys(&self) -> impl Iterator<Item = &String> {
+        let trims = self.raw.get("trims").and_then(|v| v.as_object()).into_iter().flat_map(|m| m.keys());
+        self.starred.iter().chain(&self.liked).chain(&self.trim_enabled).chain(trims)
+    }
+
+    /// A clip was renamed or moved: its info follows it (`relink`).
+    pub fn rename_clip(&mut self, old: &str, new: &str) {
+        for set in [&mut self.starred, &mut self.liked, &mut self.trim_enabled] {
+            if set.remove(old) {
+                set.insert(new.to_owned());
+            }
+        }
+        for key in ["trims", "durations"] {
+            let m = self.raw_map_mut(key);
+            if let Some(v) = m.shift_remove(old) {
+                m.entry(new.to_owned()).or_insert(v);
+            }
+        }
+    }
+
     pub fn group(&self, key: &str) -> Option<&KeywordGroup> {
         self.keyword_groups.iter().find(|(k, _)| k == key).map(|(_, g)| g)
     }
