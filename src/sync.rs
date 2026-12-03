@@ -335,6 +335,11 @@ impl Cloud {
         self.sh.save_copied();
     }
 
+    /// Run the next tick right away (after Apply trim, so the cloud copy is replaced at once).
+    pub fn tick_soon(&mut self) {
+        self.last_tick = Instant::now() - Duration::from_secs(10);
+    }
+
     /// Python `_cloud_tick` (every 5 s): copy finished new clips in the background.
     /// `meta` is only called when a worker actually starts (it copies prefs on the UI thread).
     pub fn tick(&mut self, folders: &[String], groups: &[(String, KeywordGroup)], meta: impl FnOnce() -> ClipMeta) {
@@ -470,6 +475,51 @@ fn copy_one(src: &str, dest_dir: &str, size: u64) -> Result<String, String> {
     res.map(|_| target)
 }
 
+/// The cloud copy cloud sync made of `src` earlier, if it is still in `dest` (not removed on
+/// purpose). A clip that changed on the PC since (Apply trim) replaces that file.
+fn earlier_copy(sh: &CloudShared, src: &str, dest: &str) -> Option<String> {
+    let c = sh.copied.lock().unwrap();
+    let a = c.get(src)?.as_array()?;
+    if a.get(3).and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    let t = a.get(2)?.as_str()?;
+    let name = basename(t);
+    (norm(&t[..t.len() - name.len()]) == norm(dest) && Path::new(t).is_file()).then(|| t.to_owned())
+}
+
+/// True when the clip's cloud copy was deleted on purpose (it is never uploaded again).
+fn removed_on_purpose(sh: &CloudShared, src: &str) -> bool {
+    sh.copied.lock().unwrap().get(src).and_then(|r| r.get(3)).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+/// Owner 2026-12-03: a clip that was already uploaded and then changed on the PC (Apply trim)
+/// goes OVER its old cloud copy under the same name, instead of a second "name (1)" file
+/// beside the untrimmed one. Copied via ".part" and renamed over the old file (Drive keeps
+/// it as the same file); its ClipSync thumbnail is deleted so the next clip info pass makes
+/// it again from the new clip.
+fn replace_copy(src: &str, target: &str) -> Result<String, String> {
+    let part = format!("{target}.part");
+    let res = std::fs::copy(src, &part).map_err(|e| e.to_string()).and_then(|_| std::fs::rename(&part, target).map_err(|e| e.to_string()));
+    if Path::new(&part).exists() {
+        let _ = std::fs::remove_file(&part);
+    }
+    if res.is_ok() {
+        let name = basename(target);
+        let dir = &target[..target.len() - name.len()];
+        let _ = std::fs::remove_file(scanner::join(&scanner::join(dir, THUMBS_DIR), &format!("{name}.jpg")));
+    }
+    res.map(|_| target.to_owned())
+}
+
+/// Upload one clip: over its earlier cloud copy when there is one, else as a new file.
+fn upload(sh: &CloudShared, src: &str, dest: &str, size: u64) -> Result<String, String> {
+    match earlier_copy(sh, src, dest) {
+        Some(t) => replace_copy(src, &t),
+        None => copy_one(src, dest, size),
+    }
+}
+
 fn cloud_worker(sh: &CloudShared, paths: &[String], dest: &str, since: f64, games: &BTreeSet<String>, groups: &[(String, KeywordGroup)]) {
     if !Path::new(dest).is_dir() {
         sh.set_status("Folder not available, will retry", false);
@@ -486,10 +536,13 @@ fn cloud_worker(sh: &CloudShared, paths: &[String], dest: &str, since: f64, game
         if mt < since - 2.0 {
             continue; // older than the switch: ignored
         }
-        if sh.copied.lock().unwrap().get(&p).and_then(rec_size) == Some(size) {
-            continue; // already copied
+        if sh.copied.lock().unwrap().get(&p).and_then(rec_size) == Some(size) || removed_on_purpose(sh, &p) {
+            continue; // already copied, or its cloud copy was deleted on purpose
         }
-        if size == 0 || prev.get(&p) != Some(&size) || now - mt < 5.0 {
+        // a clip that was uploaded before isn't being recorded: it changed (Apply trim), so it
+        // replaces its cloud copy at once (the trim writes a temp file and renames it in)
+        let changed = earlier_copy(sh, &p, dest).is_some();
+        if !changed && (size == 0 || prev.get(&p) != Some(&size) || now - mt < 5.0) {
             waiting += 1; // still being recorded
             continue;
         }
@@ -506,7 +559,7 @@ fn cloud_worker(sh: &CloudShared, paths: &[String], dest: &str, since: f64, game
             return;
         }
         sh.set_status(format!("Transferring clip {} of {n}\u{2026}", i + 1), false);
-        match copy_one(&p, dest, size) {
+        match upload(sh, &p, dest, size) {
             Ok(target) => {
                 sh.copied.lock().unwrap().insert(p.clone(), json!([size, mt, target]));
                 sh.save_copied();
@@ -545,14 +598,14 @@ fn sync_worker(sh: &CloudShared, paths: &[String], dest: &str, mode_new: bool, s
         let rec = sh.copied.lock().unwrap().get(&p).cloned();
         if let Some(r) = &rec {
             let a = r.as_array().cloned().unwrap_or_default();
-            if rec_size(r) == Some(size) && a.len() > 3 && a[3].as_bool().unwrap_or(false) {
-                continue; // removed from the cloud on purpose
+            if a.len() > 3 && a[3].as_bool().unwrap_or(false) {
+                continue; // removed from the cloud on purpose (also after a later trim)
             }
             if rec_size(r) == Some(size) && a.len() > 2 && a[2].as_str().is_some_and(|t| std::fs::metadata(t).map(|m| m.is_file() && m.len() == size).unwrap_or(false)) {
                 continue; // verified: it is in the folder
             }
         }
-        if size == 0 || now - mt < 5.0 {
+        if earlier_copy(sh, &p, dest).is_none() && (size == 0 || now - mt < 5.0) {
             busy_files += 1; // still being recorded
             continue;
         }
@@ -573,7 +626,7 @@ fn sync_worker(sh: &CloudShared, paths: &[String], dest: &str, mode_new: bool, s
     let mut failed = 0;
     for (i, (p, size, mt)) in todo.into_iter().enumerate() {
         st(format!("Syncing clip {} of {n}\u{2026}", i + 1));
-        match copy_one(&p, dest, size) {
+        match upload(sh, &p, dest, size) {
             Ok(target) => {
                 sh.copied.lock().unwrap().insert(p, json!([size, mt, target]));
                 sh.save_copied();
@@ -839,6 +892,32 @@ mod tests {
         assert_eq!(copy_one(&src.to_string_lossy(), &dest, 5).unwrap(), t1, "same size = already there");
         std::fs::write(&src, b"1234567").unwrap();
         assert!(copy_one(&src.to_string_lossy(), &dest, 7).unwrap().ends_with("a (1).mkv"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn changed_clip_replaces_its_cloud_copy() {
+        let d = std::env::temp_dir().join(format!("fp_cloud_repl_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("dest").join(THUMBS_DIR)).unwrap();
+        let src = d.join("a.mkv").to_string_lossy().into_owned();
+        let dest = d.join("dest").to_string_lossy().into_owned();
+        std::fs::write(&src, b"1234567890").unwrap();
+        let sh = CloudShared { enabled: AtomicBool::new(true), busy: AtomicBool::new(false), status: Mutex::new(String::new()), copied: Mutex::new(Map::new()), prev: Mutex::new(HashMap::new()), ctx: egui::Context::default() };
+        let t1 = upload(&sh, &src, &dest, 10).unwrap();
+        sh.copied.lock().unwrap().insert(src.clone(), json!([10, 0.0, t1.clone()]));
+        let thumb = d.join("dest").join(THUMBS_DIR).join("a.mkv.jpg");
+        std::fs::write(&thumb, b"jpg").unwrap();
+        // trimmed on the PC: smaller file, same name in the cloud, old thumbnail gone
+        std::fs::write(&src, b"12345").unwrap();
+        let t2 = upload(&sh, &src, &dest, 5).unwrap();
+        assert_eq!(t2, t1);
+        assert_eq!(std::fs::read(&t2).unwrap(), b"12345");
+        assert!(!d.join("dest").join("a (1).mkv").exists());
+        assert!(!thumb.exists());
+        // removed on purpose: never uploaded again
+        sh.copied.lock().unwrap().insert(src.clone(), json!([10, 0.0, t1, true]));
+        assert!(earlier_copy(&sh, &src, &dest).is_none() && removed_on_purpose(&sh, &src));
         let _ = std::fs::remove_dir_all(&d);
     }
 

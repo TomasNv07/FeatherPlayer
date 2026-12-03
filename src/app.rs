@@ -788,6 +788,7 @@ impl FeatherApp {
                     self.grid.thumbs.remove(&path);
                     self.prefs.save();
                     self.view.flash("Trim applied", GREEN);
+                    self.cloud.tick_soon(); // replaces its cloud copy now, if it has one
                 } else {
                     self.view.flash(cut60(&format!("Trim failed: {err}")), RED);
                 }
